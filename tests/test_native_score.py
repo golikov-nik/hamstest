@@ -63,25 +63,29 @@ def test_native_ks_matches_python_without_rescoring(monkeypatch, alternative):
         np.testing.assert_array_equal(native.abstract_subset.value, reference.abstract_subset.value)
 
 
-def test_fastpath_final_score_is_optional():
-    fastpath = require_adapter("mannwhitneyu")
-
-    def run(**kwargs):
-        subset = make_subset(MannWhitneyUTest(2, 2, np.arange(4)))
-        return fastpath.run_bitvector_iters(
-            "mannwhitneyu",
-            subset.zero_pos,
-            subset.one_pos,
-            subset.hash,
-            subset.test.hashes,
-            0,
-            0,
-            1,
-            [0],
-            [0],
-            subset.abstract_subset.export_native_state(),
-            **kwargs,
-        )
-
-    assert run() == (1, 1 ^ 8)
-    assert run(return_score=True) == (1, 1 ^ 8, 3)
+@pytest.mark.parametrize(
+    "test, bound, expected",
+    [
+        (KSTest(2, 2), 0, (1, 1 ^ 8, 2)),
+        (MannWhitneyUTest(2, 2, np.arange(4)), 0, (1, 1 ^ 8, 3)),
+        (MannWhitneyUTest(2, 2, np.arange(4)), 4, (0, 2 ^ 8, 4)),
+    ],
+)
+def test_fastpath_returns_successes_hash_and_final_score(test, bound, expected):
+    subset = make_subset(test)
+    kind = subset.abstract_subset.native_kind()
+    fastpath = require_adapter(kind)
+    result = fastpath.run_bitvector_iters(
+        kind,
+        subset.zero_pos,
+        subset.one_pos,
+        subset.hash,
+        subset.test.hashes,
+        bound,
+        0,
+        1,
+        [0],
+        [0],
+        subset.abstract_subset.export_native_state(),
+    )
+    assert result == expected

@@ -130,8 +130,7 @@ py::tuple bitvector_iters(
     py::array_t<int, py::array::c_style | py::array::forcecast> bits_zero_arr,
     py::array_t<int, py::array::c_style | py::array::forcecast> bits_one_arr,
     py::object state_obj,
-    uint64_t /*seed unused*/,
-    bool return_score
+    uint64_t /*seed unused*/
 ) {
     const Adapter adapter = find_adapter(kind);
 
@@ -148,7 +147,7 @@ py::tuple bitvector_iters(
 
     uint64_t hash = current_hash;
     int successes = 0;
-    long long final_score = 0;
+    long long final_score;
     const int requested_iters = std::max(iters, 0);
     const auto iteration_count = std::min<size_t>(
         static_cast<size_t>(requested_iters),
@@ -207,18 +206,13 @@ py::tuple bitvector_iters(
         }
 
         // A bound check may exit early. Score the final, accepted state exactly once.
-        if (return_score) {
-            final_score = current_score(adapter, params.get(), value);
-        }
+        final_score = current_score(adapter, params.get(), value);
     }
 
     write_array(zero_pos_arr, zero_positions);
     write_array(one_pos_arr, one_positions);
 
-    if (return_score) {
-        return py::make_tuple(successes, py::int_(hash), final_score);
-    }
-    return py::make_tuple(successes, py::int_(hash));
+    return py::make_tuple(successes, py::int_(hash), final_score);
 }
 
 void register_test(const std::string& name, py::capsule cap) {
@@ -248,8 +242,7 @@ PYBIND11_MODULE(_hamstest_native, m) {
         py::arg("bits_zero"),
         py::arg("bits_one"),
         py::arg("state"),
-        py::arg("seed"),
-        py::arg("return_score") = false
+        py::arg("seed")
     );
     m.def("register_test", &register_test, py::arg("name"), py::arg("capsule"));
 }

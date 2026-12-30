@@ -19,10 +19,8 @@ def run_bitvector_iters(
     bits_one,
     state,
     seed=0,
-    *,
-    return_score=False,
-):
-    """Return (successes, hash), optionally followed by the exact final score."""
+) -> tuple[int, int, int]:
+    """Return (successes, hash, score) for the final state of the batch."""
     return _nat.bitvector_iters(
         kind,
         zero_pos,
@@ -36,7 +34,6 @@ def run_bitvector_iters(
         bits_one,
         state,
         seed,
-        return_score,
     )
 
 

@@ -2,11 +2,7 @@ import logging
 
 import numpy as np
 
-from hamstest.test import (
-    AbstractPermutationTestSubset,
-    PermutationTestWithHashes,
-    SimplePermutationTestSubset,
-)
+from hamstest.test import AbstractPermutationTestSubset, PermutationTestWithHashes
 
 try:
     from hamstest_native import fastpath as _native_fastpath
@@ -151,11 +147,8 @@ class PermutationTestSubset:
             log_native_adapter_status(self.abstract_subset)
             return None
 
-        # Simple subsets would otherwise rescan the entire value in Python.
-        # Stateful subsets (e.g. Mann-Whitney U) already store their score.
-        return_score = isinstance(self.abstract_subset, SimplePermutationTestSubset)
         try:
-            succ, new_hash, *scores = _native_fastpath.run_bitvector_iters(
+            succ, new_hash, new_score = _native_fastpath.run_bitvector_iters(
                 kind,
                 self.zero_pos,
                 self.one_pos,
@@ -168,7 +161,6 @@ class PermutationTestSubset:
                 bits_one,
                 self.abstract_subset.export_native_state(),
                 0,
-                return_score=return_score,
             )
         except RuntimeError as exc:
             if str(exc).startswith("No adapter registered for kind:"):
@@ -192,7 +184,7 @@ class PermutationTestSubset:
         new_value = np.zeros(N, dtype=np.int32)
         new_value[self.one_pos] = 1
         self.abstract_subset = self.test.test.create_subset(new_value)
-        self.statistics_value = scores[0] if scores else self.abstract_subset.get_score()
+        self.statistics_value = new_score
         return int(succ)
 
     def perturb_if_bigger_iters(
