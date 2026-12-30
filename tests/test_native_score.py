@@ -14,13 +14,14 @@ def require_adapter(kind):
     return fastpath
 
 
-def make_subset(test):
-    value = np.array([0, 1, 0, 1], dtype=np.int32)
-    hashes = np.array([1, 2, 4, 8], dtype=np.uint64)
+def make_subset(test, bits=(0, 1, 0, 1)):
+    value = np.array(bits, dtype=np.int32)
+    hashes = np.array([1 << i for i in range(len(value))], dtype=np.uint64)
+    ones = np.flatnonzero(value).astype(np.int32)
     return PermutationTestSubset(
-        np.array([0, 2], dtype=np.int32),
-        np.array([1, 3], dtype=np.int32),
-        2 ^ 8,
+        np.flatnonzero(value == 0).astype(np.int32),
+        ones,
+        int(np.bitwise_xor.reduce(hashes[ones])),
         PermutationTestWithHashes(test, hashes),
         test.create_subset(value),
     )
@@ -61,6 +62,56 @@ def test_native_ks_matches_python_without_rescoring(monkeypatch, alternative):
         np.testing.assert_array_equal(native.zero_pos, reference.zero_pos)
         np.testing.assert_array_equal(native.one_pos, reference.one_pos)
         np.testing.assert_array_equal(native.abstract_subset.value, reference.abstract_subset.value)
+
+
+@pytest.mark.parametrize("alternative", ["greater", "less"])
+@pytest.mark.parametrize("minority_bit", [0, 1])
+def test_native_ks_reorders_smaller_group_and_rolls_back(monkeypatch, alternative, minority_bit):
+    require_adapter("ks")
+    bits = np.array([0, 1, 0, 1, 0, 0, 1, 0, 0])
+    if minority_bit == 0:
+        bits = 1 - bits
+    n = int(bits.sum())
+    m = len(bits) - n
+    native = make_subset(KSTest(n, m, alternative=alternative), bits)
+    reference = native.copy()
+
+    # Move across several tracked positions, including rejected swaps within the batch.
+    zeros = [0, m - 1, 1, 0, m - 1, 0]
+    ones = [n - 1, 0, 1, n - 1, 1, 0]
+    bound = (9, 0)
+    count = native.perturb_if_bigger_iters(len(zeros), zeros, ones, bound)
+    monkeypatch.setattr(subset_module, "_native_fastpath", None)
+    expected = reference.perturb_if_bigger_iters(len(zeros), zeros, ones, bound)
+    assert 0 < count == expected < len(zeros)
+    assert native.get_value() == reference.get_value()
+    np.testing.assert_array_equal(native.zero_pos, reference.zero_pos)
+    np.testing.assert_array_equal(native.one_pos, reference.one_pos)
+
+
+@pytest.mark.parametrize("alternative", ["greater", "less"])
+def test_native_ks_score_exceeds_int32(alternative):
+    fastpath = require_adapter("ks")
+    n = 50_000
+    value = np.zeros(2 * n, dtype=np.int32)
+    if alternative == "greater":
+        value[:n] = 1
+    else:
+        value[n:] = 1
+    result = fastpath.run_bitvector_iters(
+        "ks",
+        np.flatnonzero(value == 0).astype(np.int32),
+        np.flatnonzero(value).astype(np.int32),
+        0,
+        np.zeros(2 * n, dtype=np.uint64),
+        0,
+        0,
+        0,
+        [],
+        [],
+        KSTest(n, n, alternative=alternative).export_native_state(value),
+    )
+    assert result == (0, 0, n * n)
 
 
 @pytest.mark.parametrize(
