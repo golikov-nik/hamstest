@@ -78,11 +78,14 @@ private:
     void* params_;
 };
 
-long long score_from_value(
+long long current_score(
     const Adapter& adapter,
     const void* params,
     const std::vector<int>& value
 ) {
+    if (adapter.current_score) {
+        return adapter.current_score(params);
+    }
     if (!adapter.score_from_value) {
         throw std::runtime_error("adapter missing score_from_value");
     }
@@ -98,9 +101,7 @@ bool score_hash_exceeds_bound(
     uint64_t current_hash
 ) {
     if (adapter.current_score || !adapter.check_ge_bound) {
-        const long long score = adapter.current_score
-            ? adapter.current_score(params)
-            : score_from_value(adapter, params, value);
+        const long long score = current_score(adapter, params, value);
         return score > bound_score || (score == bound_score && current_hash > bound_hash);
     }
 
@@ -129,7 +130,8 @@ py::tuple bitvector_iters(
     py::array_t<int, py::array::c_style | py::array::forcecast> bits_zero_arr,
     py::array_t<int, py::array::c_style | py::array::forcecast> bits_one_arr,
     py::object state_obj,
-    uint64_t /*seed unused*/
+    uint64_t /*seed unused*/,
+    bool return_score
 ) {
     const Adapter adapter = find_adapter(kind);
 
@@ -146,6 +148,7 @@ py::tuple bitvector_iters(
 
     uint64_t hash = current_hash;
     int successes = 0;
+    long long final_score = 0;
     const int requested_iters = std::max(iters, 0);
     const auto iteration_count = std::min<size_t>(
         static_cast<size_t>(requested_iters),
@@ -202,11 +205,19 @@ py::tuple bitvector_iters(
                 hash ^= hashes[static_cast<size_t>(zero_index)];
             }
         }
+
+        // A bound check may exit early. Score the final, accepted state exactly once.
+        if (return_score) {
+            final_score = current_score(adapter, params.get(), value);
+        }
     }
 
     write_array(zero_pos_arr, zero_positions);
     write_array(one_pos_arr, one_positions);
 
+    if (return_score) {
+        return py::make_tuple(successes, py::int_(hash), final_score);
+    }
     return py::make_tuple(successes, py::int_(hash));
 }
 
@@ -237,7 +248,8 @@ PYBIND11_MODULE(_hamstest_native, m) {
         py::arg("bits_zero"),
         py::arg("bits_one"),
         py::arg("state"),
-        py::arg("seed")
+        py::arg("seed"),
+        py::arg("return_score") = false
     );
     m.def("register_test", &register_test, py::arg("name"), py::arg("capsule"));
 }
