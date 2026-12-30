@@ -98,8 +98,9 @@ def test_native_ks_score_exceeds_int32(alternative):
         value[:n] = 1
     else:
         value[n:] = 1
+    test = KSTest(n, n, alternative=alternative)
     result = fastpath.run_bitvector_iters(
-        "ks",
+        fastpath.prepare_test("ks", test.export_native_params(), test.size),
         np.flatnonzero(value == 0).astype(np.int32),
         np.flatnonzero(value).astype(np.int32),
         0,
@@ -109,8 +110,7 @@ def test_native_ks_score_exceeds_int32(alternative):
         0,
         [],
         [],
-        # The public single-batch API still accepts a combined state.
-        {"alt": 1 if alternative == "greater" else -1, "value": value},
+        test.create_subset(value).export_native_state(),
     )
     assert result == (0, 0, n * n)
 
@@ -128,7 +128,7 @@ def test_fastpath_returns_successes_hash_and_final_score(test, bound, expected):
     kind = subset.abstract_subset.native_kind()
     fastpath = require_adapter(kind)
     result = fastpath.run_bitvector_iters(
-        kind,
+        fastpath.prepare_test(kind, test.export_native_params(), test.size),
         subset.zero_pos,
         subset.one_pos,
         subset.hash,
@@ -139,6 +139,5 @@ def test_fastpath_returns_successes_hash_and_final_score(test, bound, expected):
         [0],
         [0],
         subset.abstract_subset.export_native_state(),
-        params=test.export_native_params(),
     )
     assert result == expected

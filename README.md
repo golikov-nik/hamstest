@@ -72,8 +72,7 @@ read-only pointer to the shared test and the subset dictionary.
 For example, Mann-Whitney U shares the rank array across all levels and exports
 only the sum for each subset. Keep the ranks unchanged while the estimator runs.
 The adapter borrows contiguous int64 arrays directly and converts other layouts
-once per estimate. Rebuild the adapters against the updated hamstest headers to
-use the split interface. Existing v1 adapters still receive a combined dictionary.
+once per estimate. Build the core and adapters from the same checkout.
 
 ## Development
 

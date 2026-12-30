@@ -23,17 +23,13 @@ struct KSParams {
 };
 
 struct KSState {
-#ifdef HAMSTEST_ADAPTER_V2
     const KSParams& test;
-#else
-    KSParams test;
-#endif
     std::vector<int> positions;
 };
 
-KSParams read_params(PyObject* params, int N) {
+void* build_test(PyObject* params, int N) {
     auto dict = py::reinterpret_borrow<py::dict>(params);
-    const int alternative = dict.contains("alt") ? dict["alt"].cast<int>() : 1;
+    const int alternative = dict["alt"].cast<int>();
     if (alternative != 1 && alternative != -1) {
         throw py::value_error("KS alternative must be 'greater' or 'less'");
     }
@@ -41,7 +37,7 @@ KSParams read_params(PyObject* params, int N) {
     if (n < 0 || n > N || dict["m"].cast<int>() != N - n) {
         throw py::value_error("inconsistent KS group sizes");
     }
-    return {alternative, N, n};
+    return new KSParams{alternative, N, n};
 }
 
 void* build_state(const void* test, PyObject* state, int N) {
@@ -138,26 +134,10 @@ long long current_score(const void* params) {
     return extremum<long long>(ks);
 }
 
-#ifdef HAMSTEST_ADAPTER_V2
-hamstest_native::adapter_v2 adapter {
-    [](PyObject* params, int N) -> void* { return new KSParams(read_params(params, N)); },
+hamstest_native::Adapter adapter {
+    build_test,
     [](void* test) { delete static_cast<KSParams*>(test); },
     build_state,
-#else
-// Source builds against older installed hamstest headers use the v1 ABI.
-void* build_legacy(PyObject* state, int N) {
-    auto params = py::reinterpret_borrow<py::dict>(state).attr("copy")().cast<py::dict>();
-    auto value = params["value"].cast<py::array_t<int>>();
-    const int n = value.attr("sum")().cast<int>();
-    params["n"] = n;
-    params["m"] = N - n;
-    const auto test = read_params(params.ptr(), N);
-    return build_state(&test, state, N);
-}
-
-hamstest_native::adapter_v1 adapter {
-    build_legacy,
-#endif
     [](void* state) { delete static_cast<KSState*>(state); },
     score_from_value,
     apply_swap,

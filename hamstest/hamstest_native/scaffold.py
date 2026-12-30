@@ -25,7 +25,7 @@ static long long score_from_value(const void* /*state*/, const int* /*value*/, i
     return 0;
 }
 
-static hamstest_native::adapter_v2 ADAPTER {
+static hamstest_native::Adapter ADAPTER {
     build_test,
     [](void* test) { delete static_cast<TestParams*>(test); },
     build_state,

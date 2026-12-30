@@ -3,6 +3,7 @@
 #include <hamstest_native/adapter.hpp>
 
 #include <cstdint>
+#include <utility>
 
 namespace py = pybind11;
 
@@ -13,23 +14,21 @@ using Ranks = py::array_t<int64_t, py::array::c_style | py::array::forcecast>;
 struct MWState {
     long long current_sum;
     const int64_t* ranks;
-#ifndef HAMSTEST_ADAPTER_V2
-    Ranks owner;
-#endif
 };
 
-Ranks read_ranks(PyObject* params, int N) {
+void* build_test(PyObject* params, int N) {
     auto dict = py::reinterpret_borrow<py::dict>(params);
     auto ranks = dict["ranks"].cast<Ranks>();
     if (ranks.ndim() != 1 || ranks.size() != N) {
         throw py::value_error("inconsistent rank vector");
     }
-    return ranks;
+    // Keep one reference to the immutable array or its contiguous conversion.
+    return new Ranks(std::move(ranks));
 }
 
-long long read_sum(PyObject* state) {
+void* build_state(const void* test, PyObject* state, int) {
     auto dict = py::reinterpret_borrow<py::dict>(state);
-    return dict.contains("sum") ? dict["sum"].cast<long long>() : 0;
+    return new MWState{dict["sum"].cast<long long>(), static_cast<const Ranks*>(test)->data()};
 }
 
 long long score_from_value(const void* params, const int* value, int N) {
@@ -54,22 +53,10 @@ long long current_score(const void* params) {
     return static_cast<const MWState*>(params)->current_sum;
 }
 
-#ifdef HAMSTEST_ADAPTER_V2
-hamstest_native::adapter_v2 adapter {
-    // Keep one reference to the immutable array (or its contiguous conversion).
-    [](PyObject* params, int N) -> void* { return new Ranks(read_ranks(params, N)); },
+hamstest_native::Adapter adapter {
+    build_test,
     [](void* test) { delete static_cast<Ranks*>(test); },
-    [](const void* test, PyObject* state, int) -> void* {
-        return new MWState{read_sum(state), static_cast<const Ranks*>(test)->data()};
-    },
-#else
-// Source builds against older installed hamstest headers use the v1 ABI.
-hamstest_native::adapter_v1 adapter {
-    [](PyObject* state, int N) -> void* {
-        auto ranks = read_ranks(state, N);
-        return new MWState{read_sum(state), ranks.data(), ranks};
-    },
-#endif
+    build_state,
     [](void* state) { delete static_cast<MWState*>(state); },
     score_from_value,
     apply_swap,

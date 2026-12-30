@@ -17,11 +17,6 @@ class _RegisteredFastpath:
         return name == "ks"
 
 
-class _MissingAdapterFastpath:
-    def prepare_test(self, kind, params, size):
-        raise RuntimeError("No adapter registered for kind: toy")
-
-
 class _ToySubset(AbstractPermutationTestSubset):
     def __init__(self, value: np.ndarray):
         self.value = value.copy()
@@ -67,7 +62,7 @@ def test_estimator_logs_registered_native_adapter_status(caplog, monkeypatch) ->
 
 
 def test_missing_runtime_adapter_logs_python_fallback(caplog, monkeypatch) -> None:
-    monkeypatch.setattr(subset_module, "_native_fastpath", _MissingAdapterFastpath())
+    monkeypatch.setattr(subset_module, "_native_fastpath", _RegisteredFastpath())
     monkeypatch.setattr(subset_module, "_native_fastpath_import_error", None)
 
     test = PermutationTestWithHashes(_ToyTest(), np.array([1, 2], dtype=np.uint64))

@@ -22,9 +22,7 @@ namespace py = pybind11;
 
 namespace {
 
-struct Adapter : hamstest_native::adapter_v2 {
-    hamstest_native::build_params_fn legacy_build = nullptr;
-};
+using hamstest_native::Adapter;
 using Positions = py::array_t<int, py::array::c_style | py::array::forcecast>;
 using Hashes = py::array_t<uint64_t, py::array::c_style | py::array::forcecast>;
 using Input = std::tuple<Positions, Positions, uint64_t, py::dict>;
@@ -60,7 +58,7 @@ void write_array(py::array_t<T, Flags> array, const std::vector<T>& values) {
     }
 }
 
-using Owned = std::unique_ptr<void, hamstest_native::destroy_params_fn>;
+using Owned = std::unique_ptr<void, void (*)(void*)>;
 
 // An estimate holds one of these across levels. Each particle borrows it
 // only while the level is running, including while the GIL is released.
@@ -68,26 +66,13 @@ class NativeTest {
 public:
     NativeTest(const std::string& kind, py::dict params, int size)
         : adapter(find_adapter(kind)), size(size),
-          test_(adapter.build_test ? adapter.build_test(params.ptr(), size) : nullptr,
-                adapter.destroy_test) {
-        if (adapter.legacy_build) {
-            legacy_params_ = params;
-        }
-    }
+          test_(adapter.build_test(params.ptr(), size), adapter.destroy_test) {}
 
     Owned build_state(py::dict state, int length) const {
         if (length != size) {
             throw py::value_error("particle size does not match test");
         }
-        if (adapter.build_state) {
-            return {adapter.build_state(test_.get(), state.ptr(), size), adapter.destroy_state};
-        }
-        // Installed v1 adapters expect a single dictionary.
-        if (legacy_params_.size()) {
-            state = legacy_params_ | state;
-        }
-        return {adapter.legacy_build ? adapter.legacy_build(state.ptr(), size) : nullptr,
-                adapter.destroy_state};
+        return {adapter.build_state(test_.get(), state.ptr(), size), adapter.destroy_state};
     }
 
     const Adapter adapter;
@@ -95,7 +80,6 @@ public:
 
 private:
     Owned test_;
-    py::dict legacy_params_;
 };
 
 long long current_score(
@@ -232,8 +216,7 @@ py::tuple bitvector_iters(
     int iters,
     Positions bits_zero_arr,
     Positions bits_one_arr,
-    py::dict state,
-    uint64_t /*seed unused*/
+    py::dict state
 ) {
     Particle particle(test, zero_pos_arr, one_pos_arr, current_hash, state);
     const auto zero_choices = copy_array(bits_zero_arr);
@@ -326,27 +309,13 @@ py::tuple perturbate(
 }  // namespace
 
 void register_test(const std::string& name, py::capsule cap) {
-    Adapter adapter{};
-    if (PyCapsule_IsValid(cap.ptr(), hamstest_native::capsule_name_v2)) {
-        const auto* v2 = static_cast<const hamstest_native::adapter_v2*>(cap.get_pointer());
-        adapter = Adapter{*v2};
-    } else if (PyCapsule_IsValid(cap.ptr(), hamstest_native::capsule_name)) {
-        const auto* v1 = static_cast<const hamstest_native::adapter_v1*>(cap.get_pointer());
-        adapter = Adapter{{nullptr, nullptr, nullptr, v1->destroy, v1->score_from_value,
-                           v1->apply_swap, v1->current_score, v1->check_ge_bound}, v1->build};
-    } else {
-        throw std::runtime_error("Invalid adapter capsule name");
+    auto* adapter = static_cast<const Adapter*>(
+        PyCapsule_GetPointer(cap.ptr(), hamstest_native::capsule_name)
+    );
+    if (!adapter) {
+        throw py::error_already_set();
     }
-    if (!adapter.score_from_value) {
-        throw std::runtime_error("Adapter is missing score_from_value");
-    }
-    if (!adapter.destroy_test) {
-        adapter.destroy_test = [](void*) {};
-    }
-    if (!adapter.destroy_state) {
-        adapter.destroy_state = [](void*) {};
-    }
-    g_adapters[name] = adapter;
+    g_adapters[name] = *adapter;
 }
 
 PYBIND11_MODULE(_hamstest_native, m) {
@@ -366,8 +335,7 @@ PYBIND11_MODULE(_hamstest_native, m) {
         py::arg("iters"),
         py::arg("bits_zero"),
         py::arg("bits_one"),
-        py::arg("state"),
-        py::arg("seed")
+        py::arg("state")
     );
     m.def("perturbate", &perturbate);
     m.def("register_test", &register_test, py::arg("name"), py::arg("capsule"));

@@ -16,7 +16,7 @@ TestValue = tuple[int, int]
 
 _logger = logging.getLogger(__name__)
 _MISSING = object()
-_NATIVE_STATUS_BY_KEY: dict[str, bool | None] = {}
+_NATIVE_STATUS_BY_KEY: dict[str, bool] = {}
 
 
 def _native_kind(abstract_subset: AbstractPermutationTestSubset) -> str | None:
@@ -30,7 +30,7 @@ def _native_kind(abstract_subset: AbstractPermutationTestSubset) -> str | None:
 
 def native_adapter_status(
     abstract_subset: AbstractPermutationTestSubset,
-) -> tuple[str | None, bool | None, str]:
+) -> tuple[str | None, bool, str]:
     kind = _native_kind(abstract_subset)
     if not kind:
         subset_name = type(abstract_subset).__name__
@@ -46,24 +46,16 @@ def native_adapter_status(
             detail = f"{detail}: {_native_fastpath_import_error}"
         return kind, False, f"hamstest native adapter inactive for kind {kind!r}: {detail}"
 
-    is_test_registered = getattr(_native_fastpath, "is_test_registered", None)
-    if callable(is_test_registered):
-        if is_test_registered(kind):
-            return (
-                kind,
-                True,
-                f"hamstest native adapter active for kind {kind!r}: native fast path is available",
-            )
+    if _native_fastpath.is_test_registered(kind):
         return (
             kind,
-            False,
-            f"hamstest native adapter inactive for kind {kind!r}: no adapter registered",
+            True,
+            f"hamstest native adapter active for kind {kind!r}: native fast path is available",
         )
-
     return (
         kind,
-        None,
-        f"hamstest native adapter status for kind {kind!r} is unknown before perturbation",
+        False,
+        f"hamstest native adapter inactive for kind {kind!r}: no adapter registered",
     )
 
 
@@ -77,7 +69,7 @@ def _native_status_key(kind: str | None, abstract_subset: AbstractPermutationTes
 def _log_native_status(
     kind: str | None,
     abstract_subset: AbstractPermutationTestSubset,
-    active: bool | None,
+    active: bool,
     message: str,
 ) -> None:
     key = _native_status_key(kind, abstract_subset)
@@ -94,8 +86,17 @@ def log_native_adapter_status(abstract_subset: AbstractPermutationTestSubset) ->
     _log_native_status(kind, abstract_subset, active, message)
 
 
-def _prepare_native_test(test: PermutationTestWithHashes, kind: str):
+def _prepare_native_test(subset: "PermutationTestSubset"):
+    if _native_fastpath is None:
+        log_native_adapter_status(subset.abstract_subset)
+        return None
+
+    test = subset.test
     if test.native_test is None:
+        kind, active, message = native_adapter_status(subset.abstract_subset)
+        _log_native_status(kind, subset.abstract_subset, active, message)
+        if not active:
+            return None
         test.native_test = _native_fastpath.prepare_test(
             kind, test.test.export_native_params(), test.test.size
         )
@@ -146,47 +147,21 @@ class PermutationTestSubset:
     def _perturb_native_iters(
         self, iters: int, bits_zero: list[int], bits_one: list[int], bound: TestValue
     ) -> int | None:
-        if _native_fastpath is None:
-            log_native_adapter_status(self.abstract_subset)
+        native_test = _prepare_native_test(self)
+        if native_test is None:
             return None
-
-        kind = _native_kind(self.abstract_subset)
-        if not kind:
-            log_native_adapter_status(self.abstract_subset)
-            return None
-
-        try:
-            native_test = _prepare_native_test(self.test, kind)
-            succ, new_hash, new_score = _native_fastpath.run_bitvector_iters(
-                kind,
-                self.zero_pos,
-                self.one_pos,
-                np.uint64(self.hash),
-                self.test.hashes,
-                int(bound[0]),
-                np.uint64(bound[1]),
-                int(iters),
-                bits_zero,
-                bits_one,
-                self.abstract_subset.export_native_state(),
-                params=native_test,
-            )
-        except RuntimeError as exc:
-            if str(exc).startswith("No adapter registered for kind:"):
-                _log_native_status(
-                    kind,
-                    self.abstract_subset,
-                    False,
-                    f"hamstest native adapter inactive for kind {kind!r}: no adapter registered",
-                )
-                return None
-            raise
-
-        _log_native_status(
-            kind,
-            self.abstract_subset,
-            True,
-            f"hamstest native adapter active for kind {kind!r}: using native fast path",
+        succ, new_hash, new_score = _native_fastpath.run_bitvector_iters(
+            native_test,
+            self.zero_pos,
+            self.one_pos,
+            np.uint64(self.hash),
+            self.test.hashes,
+            int(bound[0]),
+            np.uint64(bound[1]),
+            int(iters),
+            bits_zero,
+            bits_one,
+            self.abstract_subset.export_native_state(),
         )
         self._restore_native_result(new_hash, new_score)
         return int(succ)
@@ -248,23 +223,18 @@ def perturbate_native(
     rnd: np.random.Generator,
 ) -> float | None:
     """Use one native call for a level when the test supports persistent adapter state."""
-    run = getattr(_native_fastpath, "run_perturbate", None)
-    if run is None or not vals:
+    if not vals:
         return None
     test = vals[0].test
-    kind = _native_kind(vals[0].abstract_subset)
-    if not kind or not _native_fastpath.is_test_registered(kind):
+    if not test.test.supports_native_perturbate or any(v.test is not test for v in vals):
         return None
-    if any(v.test is not test for v in vals):
-        return None
-
-    native_test = _prepare_native_test(test, kind)
-    if not test.test.supports_native_perturbate:
+    native_test = _prepare_native_test(vals[0])
+    if native_test is None:
         return None
     particles = [
         (v.zero_pos, v.one_pos, v.hash, v.abstract_subset.export_native_state()) for v in vals
     ]
-    accepted, total, results = run(
+    accepted, total, results = _native_fastpath.run_perturbate(
         native_test, particles, test.hashes, bound, iters, need_accepted, rnd.bit_generator
     )
     for v, (new_hash, new_score) in zip(vals, results, strict=True):
