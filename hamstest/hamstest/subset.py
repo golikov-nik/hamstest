@@ -179,13 +179,16 @@ class PermutationTestSubset:
             True,
             f"hamstest native adapter active for kind {kind!r}: using native fast path",
         )
+        self._restore_native_result(new_hash, new_score)
+        return int(succ)
+
+    def _restore_native_result(self, new_hash: int, new_score: int) -> None:
         self.hash = int(new_hash)
         N = int(len(self.zero_pos) + len(self.one_pos))
         new_value = np.zeros(N, dtype=np.int32)
         new_value[self.one_pos] = 1
         self.abstract_subset = self.test.test.create_subset(new_value)
         self.statistics_value = new_score
-        return int(succ)
 
     def perturb_if_bigger_iters(
         self, iters: int, bits_zero: list[int], bits_one: list[int], bound: TestValue
@@ -226,3 +229,34 @@ class PermutationTestSubset:
             self.hash = old_hash
             self.statistics_value = old_score
         return int(successes)
+
+
+def perturbate_native(
+    vals: list[PermutationTestSubset],
+    bound: TestValue,
+    iters: int,
+    need_accepted: int,
+    rnd: np.random.Generator,
+) -> float | None:
+    """Use one native call for a level when the test supports persistent adapter state."""
+    run = getattr(_native_fastpath, "run_perturbate", None)
+    if run is None or not vals:
+        return None
+    test = vals[0].test
+    export = getattr(test.test, "native_perturbate_states", None)
+    kind = _native_kind(vals[0].abstract_subset)
+    if export is None or not kind or not _native_fastpath.is_test_registered(kind):
+        return None
+    if any(type(v) is not PermutationTestSubset or v.test is not test for v in vals):
+        return None
+
+    states = export([v.abstract_subset for v in vals])
+    if states is None:
+        return None
+    particles = [(v.zero_pos, v.one_pos, v.hash, s) for v, s in zip(vals, states, strict=True)]
+    accepted, total, results = run(
+        kind, particles, test.hashes, bound, iters, need_accepted, rnd.bit_generator
+    )
+    for v, (new_hash, new_score) in zip(vals, results, strict=True):
+        v._restore_native_result(new_hash, new_score)
+    return accepted / total

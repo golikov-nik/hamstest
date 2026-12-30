@@ -3,7 +3,12 @@ from enum import Enum
 
 import numpy as np
 
-from hamstest.subset import PermutationTestSubset, TestValue, log_native_adapter_status
+from hamstest.subset import (
+    PermutationTestSubset,
+    TestValue,
+    log_native_adapter_status,
+    perturbate_native,
+)
 from hamstest.test import AbstractPermutationTest, PermutationTestWithHashes
 from hamstest.utils import beta_mean_log, beta_var_log
 
@@ -103,10 +108,7 @@ class Estimator:
         cur_bound: TestValue,
         start_from: int,
         last_acceptance_rate: float,
-    ) -> None:
-        n_iterations = 0
-        n_accepted = 0
-        n_total = 0
+    ) -> float:
         sample_bound = (
             self.sample_size if self.resampling_options == ResamplingOptions.FULL else start_from
         )
@@ -116,6 +118,22 @@ class Estimator:
         attempt_iters = max(
             1, int(round(self.test.test.shape()[0] * self.move_scale * 0.5 / safe_rate))
         )
+        # The native loop draws the default choices directly from NumPy.
+        # Keep calling user-defined generators through the Python loop.
+        if (
+            getattr(self.gen_zeros, "__func__", None) is Estimator.gen_zeros
+            and getattr(self.gen_ones, "__func__", None) is Estimator.gen_ones
+            and type(self.rnd) is np.random.Generator
+        ):
+            rate = perturbate_native(
+                vals[:sample_bound], cur_bound, attempt_iters, int(need_accepted), self.rnd
+            )
+            if rate is not None:
+                return rate
+
+        n_iterations = 0
+        n_accepted = 0
+        n_total = 0
         while n_accepted < need_accepted:
             for sample_id in range(sample_bound):
                 n_accepted += vals[sample_id].perturb_if_bigger_iters(

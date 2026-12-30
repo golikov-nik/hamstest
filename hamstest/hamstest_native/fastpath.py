@@ -37,6 +37,21 @@ def run_bitvector_iters(
     )
 
 
+def run_perturbate(kind, particles, hashes, bound, iters, need_accepted, bit_generator):
+    """Advance all active particles, using the estimator's NumPy random stream."""
+    with bit_generator.lock:
+        return _nat.perturbate(
+            kind,
+            particles,
+            hashes,
+            int(bound[0]),
+            int(bound[1]),
+            iters,
+            need_accepted,
+            bit_generator.capsule,
+        )
+
+
 def register_test(name: str, capsule):
     result = _nat.register_test(name, capsule)
     _REGISTERED_TESTS.add(name)

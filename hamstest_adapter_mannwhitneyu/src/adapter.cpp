@@ -2,29 +2,33 @@
 #include <pybind11/pybind11.h>
 #include <hamstest_native/adapter.hpp>
 
-#include <vector>
+#include <cstdint>
 
 namespace py = pybind11;
 
 namespace {
 
+using Ranks = py::array_t<int64_t, py::array::c_style | py::array::forcecast>;
+
 struct MannWhitneyUParams {
     long long current_sum;
-    std::vector<long long> ranks;
+    Ranks owner;
+    const int64_t* ranks;
 };
 
-void* build_params(PyObject* state, int /*N*/) {
+void* build_params(PyObject* state, int N) {
     auto dict = py::reinterpret_borrow<py::dict>(py::handle(state));
-    auto ranks_array = dict["ranks"].cast<py::array_t<long long>>();
-    const auto ranks_view = ranks_array.unchecked<1>();
-
-    auto* params = new MannWhitneyUParams();
-    params->current_sum = dict.contains("sum") ? dict["sum"].cast<long long>() : 0;
-    params->ranks.resize(static_cast<size_t>(ranks_view.shape(0)));
-    for (py::ssize_t i = 0; i < ranks_view.shape(0); ++i) {
-        params->ranks[static_cast<size_t>(i)] = ranks_view(i);
+    auto ranks = dict["ranks"].cast<Ranks>();
+    if (ranks.ndim() != 1 || ranks.size() != N) {
+        throw py::value_error("inconsistent rank vector");
     }
-    return params;
+    // A level shares a read-only snapshot. Standalone batches may receive
+    // writable inputs, so take a private copy before releasing the GIL.
+    if (ranks.writeable() || !ranks.owndata()) {
+        ranks = ranks.attr("copy")().cast<Ranks>();
+    }
+    const auto sum = dict.contains("sum") ? dict["sum"].cast<long long>() : 0;
+    return new MannWhitneyUParams{sum, ranks, ranks.data()};
 }
 
 void destroy_params(void* params) {
