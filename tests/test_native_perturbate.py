@@ -5,6 +5,7 @@ from hamstest.estimate import Estimator, ResamplingOptions
 from hamstest.permutation_tests.kstest import KSTest
 from hamstest.permutation_tests.mannwhitneyutest import MannWhitneyUTest
 from hamstest.subset import PermutationTestSubset
+from hamstest.test import SimplePermutationTest
 
 
 def make_particles(estimator):
@@ -29,6 +30,22 @@ def require_adapter(kind):
     if native is None or not native.is_test_registered(kind):
         pytest.skip(f"native adapter {kind!r} is not installed")
     return native
+
+
+def test_default_native_perturbate_states_preserve_subset_order():
+    class FirstBitTest(SimplePermutationTest):
+        def shape(self):
+            return 1, 1
+
+        def calculate_score(self, value):
+            return int(value[0])
+
+        def export_native_state(self, value):
+            return {"first": int(value[0])}
+
+    test = FirstBitTest()
+    subsets = [test.create_subset(np.array(bits)) for bits in [[1, 0], [0, 1]]]
+    assert test.native_perturbate_states(subsets) == [{"first": 1}, {"first": 0}]
 
 
 @pytest.mark.parametrize(

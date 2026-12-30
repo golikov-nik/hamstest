@@ -30,6 +30,10 @@ class AbstractPermutationTest(ABC):
     def create_subset(self, value: np.ndarray) -> AbstractPermutationTestSubset:
         pass
 
+    def native_perturbate_states(self, subsets):
+        """Export one state per active subset in order. Return None to use the Python loop."""
+        return [subset.export_native_state() for subset in subsets]
+
 
 class SimplePermutationTestSubset(AbstractPermutationTestSubset):
     def __init__(self, test: "SimplePermutationTest", value: np.ndarray):

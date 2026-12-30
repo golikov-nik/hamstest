@@ -243,14 +243,13 @@ def perturbate_native(
     if run is None or not vals:
         return None
     test = vals[0].test
-    export = getattr(test.test, "native_perturbate_states", None)
     kind = _native_kind(vals[0].abstract_subset)
-    if export is None or not kind or not _native_fastpath.is_test_registered(kind):
+    if not kind or not _native_fastpath.is_test_registered(kind):
         return None
     if any(v.test is not test for v in vals):
         return None
 
-    states = export([v.abstract_subset for v in vals])
+    states = test.test.native_perturbate_states([v.abstract_subset for v in vals])
     if states is None:
         return None
     particles = [(v.zero_pos, v.one_pos, v.hash, s) for v, s in zip(vals, states, strict=True)]
