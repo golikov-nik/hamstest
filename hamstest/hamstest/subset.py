@@ -102,6 +102,8 @@ class PermutationTestSubset:
         hash: int,
         test: PermutationTestWithHashes,
         abstract_subset: AbstractPermutationTestSubset,
+        *,
+        statistics_value: int | None = None,
     ):
         self.zero_pos = zero_pos
         self.zero_pos.setflags(write=True)
@@ -110,7 +112,9 @@ class PermutationTestSubset:
         self.hash = hash
         self.test = test
         self.abstract_subset = abstract_subset
-        self.statistics_value = abstract_subset.get_score()
+        self.statistics_value = (
+            abstract_subset.get_score() if statistics_value is None else statistics_value
+        )
 
     def get_sum(self) -> int:
         return self.statistics_value
@@ -128,6 +132,7 @@ class PermutationTestSubset:
             self.hash,
             self.test,
             self.abstract_subset.copy(),
+            statistics_value=self.statistics_value,
         )
 
     def _perturb_native_iters(
@@ -143,7 +148,7 @@ class PermutationTestSubset:
             return None
 
         try:
-            succ, new_hash = _native_fastpath.run_bitvector_iters(
+            succ, new_hash, new_score = _native_fastpath.run_bitvector_iters(
                 kind,
                 self.zero_pos,
                 self.one_pos,
@@ -179,7 +184,7 @@ class PermutationTestSubset:
         new_value = np.zeros(N, dtype=np.int32)
         new_value[self.one_pos] = 1
         self.abstract_subset = self.test.test.create_subset(new_value)
-        self.statistics_value = self.abstract_subset.get_score()
+        self.statistics_value = new_score
         return int(succ)
 
     def perturb_if_bigger_iters(
