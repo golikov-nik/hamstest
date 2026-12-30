@@ -30,9 +30,11 @@ class AbstractPermutationTest(ABC):
     def create_subset(self, value: np.ndarray) -> AbstractPermutationTestSubset:
         pass
 
-    def native_perturbate_states(self, subsets):
-        """Export one state per active subset in order. Return None to use the Python loop."""
-        return [subset.export_native_state() for subset in subsets]
+    supports_native_perturbate = True
+
+    def export_native_params(self) -> dict:
+        """Return immutable parameters shared by every subset in an estimate."""
+        return {}
 
 
 class SimplePermutationTestSubset(AbstractPermutationTestSubset):
@@ -78,6 +80,7 @@ class PermutationTestWithHashes:
             raise ValueError("hash count must match permutation test size")
         self.test = test
         self.hashes = hashes
+        self.native_test = None
 
     def gen_rand_value(self, rnd: np.random.Generator) -> tuple[np.ndarray, int]:
         a = np.zeros(self.test.size, dtype=np.int32)

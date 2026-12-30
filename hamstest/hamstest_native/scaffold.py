@@ -8,23 +8,28 @@ ADAPTER_CPP = """#include <pybind11/pybind11.h>
 
 namespace py = pybind11;
 
-struct Params {};
+struct TestParams {};
+struct State {
+    const TestParams& test;
+};
 
-static void* build(PyObject* /*state*/, int /*n*/) {
-    return new Params();
+static void* build_test(PyObject* /*params*/, int /*size*/) {
+    return new TestParams();
 }
 
-static void destroy(void* params) {
-    delete static_cast<Params*>(params);
+static void* build_state(const void* test, PyObject* /*state*/, int /*size*/) {
+    return new State{*static_cast<const TestParams*>(test)};
 }
 
-static long long score_from_value(const void* /*params*/, const int* /*value*/, int /*n*/) {
+static long long score_from_value(const void* /*state*/, const int* /*value*/, int /*n*/) {
     return 0;
 }
 
-static hamstest_native::adapter_v1 ADAPTER {
-    build,
-    destroy,
+static hamstest_native::adapter_v2 ADAPTER {
+    build_test,
+    [](void* test) { delete static_cast<TestParams*>(test); },
+    build_state,
+    [](void* state) { delete static_cast<State*>(state); },
     score_from_value,
     nullptr,
     nullptr,

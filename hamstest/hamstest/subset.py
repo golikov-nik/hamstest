@@ -94,6 +94,14 @@ def log_native_adapter_status(abstract_subset: AbstractPermutationTestSubset) ->
     _log_native_status(kind, abstract_subset, active, message)
 
 
+def _prepare_native_test(test: PermutationTestWithHashes, kind: str):
+    if test.native_test is None:
+        test.native_test = _native_fastpath.prepare_test(
+            kind, test.test.export_native_params(), test.test.size
+        )
+    return test.native_test
+
+
 class PermutationTestSubset:
     def __init__(
         self,
@@ -148,6 +156,7 @@ class PermutationTestSubset:
             return None
 
         try:
+            native_test = _prepare_native_test(self.test, kind)
             succ, new_hash, new_score = _native_fastpath.run_bitvector_iters(
                 kind,
                 self.zero_pos,
@@ -160,7 +169,7 @@ class PermutationTestSubset:
                 bits_zero,
                 bits_one,
                 self.abstract_subset.export_native_state(),
-                0,
+                params=native_test,
             )
         except RuntimeError as exc:
             if str(exc).startswith("No adapter registered for kind:"):
@@ -249,12 +258,14 @@ def perturbate_native(
     if any(v.test is not test for v in vals):
         return None
 
-    states = test.test.native_perturbate_states([v.abstract_subset for v in vals])
-    if states is None:
+    native_test = _prepare_native_test(test, kind)
+    if not test.test.supports_native_perturbate:
         return None
-    particles = [(v.zero_pos, v.one_pos, v.hash, s) for v, s in zip(vals, states, strict=True)]
+    particles = [
+        (v.zero_pos, v.one_pos, v.hash, v.abstract_subset.export_native_state()) for v in vals
+    ]
     accepted, total, results = run(
-        kind, particles, test.hashes, bound, iters, need_accepted, rnd.bit_generator
+        native_test, particles, test.hashes, bound, iters, need_accepted, rnd.bit_generator
     )
     for v, (new_hash, new_score) in zip(vals, results, strict=True):
         v._restore_native_result(new_hash, new_score)

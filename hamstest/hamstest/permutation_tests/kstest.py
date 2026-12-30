@@ -56,5 +56,8 @@ class KSTest(SimplePermutationTest):
     def native_kind(self) -> str:
         return "ks"
 
+    def export_native_params(self):
+        return {"alt": self._alternative, "n": self.n, "m": self.m}
+
     def export_native_state(self, value: np.ndarray):
-        return {"alt": self._alternative, "value": value}
+        return {"value": value}

@@ -10,33 +10,30 @@ namespace {
 
 using Ranks = py::array_t<int64_t, py::array::c_style | py::array::forcecast>;
 
-struct MannWhitneyUParams {
+struct MWState {
     long long current_sum;
-    Ranks owner;
     const int64_t* ranks;
+#ifndef HAMSTEST_ADAPTER_V2
+    Ranks owner;
+#endif
 };
 
-void* build_params(PyObject* state, int N) {
-    auto dict = py::reinterpret_borrow<py::dict>(py::handle(state));
+Ranks read_ranks(PyObject* params, int N) {
+    auto dict = py::reinterpret_borrow<py::dict>(params);
     auto ranks = dict["ranks"].cast<Ranks>();
     if (ranks.ndim() != 1 || ranks.size() != N) {
         throw py::value_error("inconsistent rank vector");
     }
-    // A level shares a read-only snapshot. Standalone batches may receive
-    // writable inputs, so take a private copy before releasing the GIL.
-    if (ranks.writeable() || !ranks.owndata()) {
-        ranks = ranks.attr("copy")().cast<Ranks>();
-    }
-    const auto sum = dict.contains("sum") ? dict["sum"].cast<long long>() : 0;
-    return new MannWhitneyUParams{sum, ranks, ranks.data()};
+    return ranks;
 }
 
-void destroy_params(void* params) {
-    delete static_cast<MannWhitneyUParams*>(params);
+long long read_sum(PyObject* state) {
+    auto dict = py::reinterpret_borrow<py::dict>(state);
+    return dict.contains("sum") ? dict["sum"].cast<long long>() : 0;
 }
 
 long long score_from_value(const void* params, const int* value, int N) {
-    const auto* mwu = static_cast<const MannWhitneyUParams*>(params);
+    const auto* mwu = static_cast<const MWState*>(params);
     long long score = 0;
     for (int i = 0; i < N; ++i) {
         if (value[i]) {
@@ -47,19 +44,33 @@ long long score_from_value(const void* params, const int* value, int N) {
 }
 
 bool apply_swap(void* params, int zero_index, int one_index) {
-    auto* mwu = static_cast<MannWhitneyUParams*>(params);
+    auto* mwu = static_cast<MWState*>(params);
     mwu->current_sum += mwu->ranks[static_cast<size_t>(zero_index)]
         - mwu->ranks[static_cast<size_t>(one_index)];
     return true;
 }
 
 long long current_score(const void* params) {
-    return static_cast<const MannWhitneyUParams*>(params)->current_sum;
+    return static_cast<const MWState*>(params)->current_sum;
 }
 
+#ifdef HAMSTEST_ADAPTER_V2
+hamstest_native::adapter_v2 adapter {
+    // Keep one reference to the immutable array (or its contiguous conversion).
+    [](PyObject* params, int N) -> void* { return new Ranks(read_ranks(params, N)); },
+    [](void* test) { delete static_cast<Ranks*>(test); },
+    [](const void* test, PyObject* state, int) -> void* {
+        return new MWState{read_sum(state), static_cast<const Ranks*>(test)->data()};
+    },
+#else
+// Source builds against older installed hamstest headers use the v1 ABI.
 hamstest_native::adapter_v1 adapter {
-    build_params,
-    destroy_params,
+    [](PyObject* state, int N) -> void* {
+        auto ranks = read_ranks(state, N);
+        return new MWState{read_sum(state), ranks.data(), ranks};
+    },
+#endif
+    [](void* state) { delete static_cast<MWState*>(state); },
     score_from_value,
     apply_swap,
     current_score,

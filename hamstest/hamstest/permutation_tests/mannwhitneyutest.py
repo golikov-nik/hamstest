@@ -29,7 +29,7 @@ class MannWhitneyUTestSubset(AbstractPermutationTestSubset):
         return "mannwhitneyu"
 
     def export_native_state(self):
-        return {"sum": int(self.sum), "ranks": np.asarray(self.test.ranks, dtype=np.int64)}
+        return {"sum": int(self.sum)}
 
     @classmethod
     def from_subset(cls, test: "MannWhitneyUTest", value: np.ndarray):
@@ -40,25 +40,17 @@ class MannWhitneyUTest(AbstractPermutationTest):
     def __init__(self, n, m, ranks):
         self.n = n
         self.m = m
-        self.ranks = ranks
+        self.ranks = np.asarray(ranks)
+        # Other dtypes need the original per-batch np.dot accumulator.
+        self.supports_native_perturbate = self.ranks.dtype == np.int64
 
     def shape(self) -> tuple[int, int]:
         return self.n, self.m
 
-    def native_perturbate_states(self, subsets):
-        # Keep per-batch reconstruction when np.dot uses a different
-        # accumulator (e.g. fractional or narrow integer ranks).
-        ranks = np.asarray(self.ranks)
-        if ranks.dtype != np.int64:
-            return None
-        if ranks.shape != (self.size,):
+    def export_native_params(self):
+        if self.ranks.shape != (self.size,):
             raise ValueError("inconsistent rank vector")
-
-        # The GIL is released during the sweeps. Share one private snapshot
-        # across the level and keep the caller's ranks writable.
-        snapshot = np.array(ranks, dtype=np.int64, order="C", copy=True)
-        snapshot.flags.writeable = False
-        return [{"sum": int(subset.sum), "ranks": snapshot} for subset in subsets]
+        return {"ranks": self.ranks}
 
     def create_subset(self, value: np.ndarray) -> AbstractPermutationTestSubset:
         return MannWhitneyUTestSubset.from_subset(self, value)

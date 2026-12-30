@@ -1,3 +1,6 @@
+import weakref
+from unittest.mock import Mock
+
 import hamstest.subset as subset_module
 import numpy as np
 import pytest
@@ -32,7 +35,7 @@ def require_adapter(kind):
     return native
 
 
-def test_default_native_perturbate_states_preserve_subset_order():
+def test_default_native_params_are_empty():
     class FirstBitTest(SimplePermutationTest):
         def shape(self):
             return 1, 1
@@ -45,7 +48,8 @@ def test_default_native_perturbate_states_preserve_subset_order():
 
     test = FirstBitTest()
     subsets = [test.create_subset(np.array(bits)) for bits in [[1, 0], [0, 1]]]
-    assert test.native_perturbate_states(subsets) == [{"first": 1}, {"first": 0}]
+    assert test.export_native_params() == {}
+    assert [s.export_native_state() for s in subsets] == [{"first": 1}, {"first": 0}]
 
 
 @pytest.mark.parametrize(
@@ -119,13 +123,58 @@ def test_other_rank_types_keep_per_batch_updates(monkeypatch, ranks):
         assert particle.abstract_subset.sum == sum(est.test.test.ranks[particle.one_pos])
 
 
-def test_mw_shares_one_private_snapshot_per_level():
-    ranks = np.arange(16, dtype=np.int64)[::2]
+def test_mw_only_exports_ranks_on_the_test():
+    ranks = np.arange(8, dtype=np.int64)
+    ranks.flags.writeable = False
     test = MannWhitneyUTest(3, 5, ranks)
-    particles = make_particles(Estimator(test, sample_size=5, seed=0))
-    states = test.native_perturbate_states([p.abstract_subset for p in particles])
-    snapshot = states[0]["ranks"]
-    assert all(s["ranks"] is snapshot for s in states)
-    assert not snapshot.flags.writeable
-    assert ranks.flags.writeable and not np.shares_memory(snapshot, ranks)
-    np.testing.assert_array_equal(snapshot, ranks)
+    assert test.export_native_params()["ranks"] is ranks
+    for particle in make_particles(Estimator(test, sample_size=5, seed=0)):
+        subset = particle.abstract_subset
+        assert subset.export_native_state() == {"sum": subset.sum}
+
+
+@pytest.mark.parametrize(
+    "test, kind, state_key, target",
+    [
+        (KSTest(4, 7, alternative="less"), "ks", "value", 26),
+        (MannWhitneyUTest(4, 7, np.arange(11)), "mannwhitneyu", "sum", 33),
+        (MannWhitneyUTest(4, 7, np.arange(22)[::2]), "mannwhitneyu", "sum", 66),
+    ],
+)
+def test_prepare_once_per_estimate(monkeypatch, test, kind, state_key, target):
+    native = require_adapter(kind)
+    est = Estimator(test, sample_size=21, seed=17)
+    reference = Estimator(test, sample_size=21, seed=17)
+    export = Mock(wraps=test.export_native_params)
+    prepare = Mock(wraps=native.prepare_test)
+    run = Mock(wraps=native.run_perturbate)
+    monkeypatch.setattr(test, "export_native_params", export)
+    monkeypatch.setattr(native, "prepare_test", prepare)
+    monkeypatch.setattr(native, "run_perturbate", run)
+
+    for i in (1, 2):
+        run.reset_mock()
+        actual = est.estimate(target)
+        assert export.call_count == prepare.call_count == i
+        assert run.call_count > 1
+        context = run.call_args.args[0]
+        for call in run.call_args_list:
+            assert call.args[0] is context
+            assert all(state.keys() == {state_key} for *_, state in call.args[1])
+        with monkeypatch.context() as patch:
+            patch.setattr(subset_module, "_native_fastpath", None)
+            expected = reference.estimate(target)
+        np.testing.assert_array_equal(actual, expected)
+        assert est.rnd.bit_generator.state == reference.rnd.bit_generator.state
+
+
+def test_mw_borrows_contiguous_ranks_for_the_native_test_lifetime():
+    native = require_adapter("mannwhitneyu")
+    ranks = np.arange(9, dtype=np.int64)[1:]
+    ranks.flags.writeable = False
+    ref = weakref.ref(ranks)
+    context = native.prepare_test("mannwhitneyu", {"ranks": ranks}, len(ranks))
+    del ranks
+    assert ref() is not None
+    del context
+    assert ref() is None

@@ -109,7 +109,8 @@ def test_native_ks_score_exceeds_int32(alternative):
         0,
         [],
         [],
-        KSTest(n, n, alternative=alternative).export_native_state(value),
+        # The public single-batch API still accepts a combined state.
+        {"alt": 1 if alternative == "greater" else -1, "value": value},
     )
     assert result == (0, 0, n * n)
 
@@ -138,5 +139,6 @@ def test_fastpath_returns_successes_hash_and_final_score(test, bound, expected):
         [0],
         [0],
         subset.abstract_subset.export_native_state(),
+        params=test.export_native_params(),
     )
     assert result == expected

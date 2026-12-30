@@ -18,7 +18,7 @@ class _RegisteredFastpath:
 
 
 class _MissingAdapterFastpath:
-    def run_bitvector_iters(self, *args, **kwargs):
+    def prepare_test(self, kind, params, size):
         raise RuntimeError("No adapter registered for kind: toy")
 
 

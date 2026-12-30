@@ -6,9 +6,9 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstring>
 #include <deque>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -22,7 +22,9 @@ namespace py = pybind11;
 
 namespace {
 
-using Adapter = hamstest_native::adapter_v1;
+struct Adapter : hamstest_native::adapter_v2 {
+    hamstest_native::build_params_fn legacy_build = nullptr;
+};
 using Positions = py::array_t<int, py::array::c_style | py::array::forcecast>;
 using Hashes = py::array_t<uint64_t, py::array::c_style | py::array::forcecast>;
 using Input = std::tuple<Positions, Positions, uint64_t, py::dict>;
@@ -58,28 +60,42 @@ void write_array(py::array_t<T, Flags> array, const std::vector<T>& values) {
     }
 }
 
-class AdapterParams {
+using Owned = std::unique_ptr<void, hamstest_native::destroy_params_fn>;
+
+// An estimate holds one of these across levels. Each particle borrows it
+// only while the level is running, including while the GIL is released.
+class NativeTest {
 public:
-    AdapterParams(const Adapter& adapter, py::dict state, int N)
-        : adapter_(adapter),
-          params_(adapter_.build ? adapter_.build(state.ptr(), N) : nullptr) {}
-
-    AdapterParams(const AdapterParams&) = delete;
-    AdapterParams& operator=(const AdapterParams&) = delete;
-
-    ~AdapterParams() {
-        if (adapter_.destroy && params_) {
-            adapter_.destroy(params_);
+    NativeTest(const std::string& kind, py::dict params, int size)
+        : adapter(find_adapter(kind)), size(size),
+          test_(adapter.build_test ? adapter.build_test(params.ptr(), size) : nullptr,
+                adapter.destroy_test) {
+        if (adapter.legacy_build) {
+            legacy_params_ = params;
         }
     }
 
-    void* get() const {
-        return params_;
+    Owned build_state(py::dict state, int length) const {
+        if (length != size) {
+            throw py::value_error("particle size does not match test");
+        }
+        if (adapter.build_state) {
+            return {adapter.build_state(test_.get(), state.ptr(), size), adapter.destroy_state};
+        }
+        // Installed v1 adapters expect a single dictionary.
+        if (legacy_params_.size()) {
+            state = legacy_params_ | state;
+        }
+        return {adapter.legacy_build ? adapter.legacy_build(state.ptr(), size) : nullptr,
+                adapter.destroy_state};
     }
 
+    const Adapter adapter;
+    const int size;
+
 private:
-    const Adapter& adapter_;
-    void* params_;
+    Owned test_;
+    py::dict legacy_params_;
 };
 
 long long current_score(
@@ -123,16 +139,16 @@ bool score_hash_exceeds_bound(
     );
 }
 
-// Own the mutable state while the GIL is released. Adapter parameters live
-// across all sweeps of a level and are destroyed after the GIL is reacquired.
+// Keep the mutable state across all sweeps of a level. Destroy it only
+// after reacquiring the GIL, before releasing the shared test.
 class Particle {
 public:
-    Particle(const Adapter& adapter, Positions zeros, Positions ones, uint64_t hash, py::dict state)
-        : adapter_(adapter),
+    Particle(const NativeTest& test, Positions zeros, Positions ones, uint64_t hash, py::dict state)
+        : adapter_(test.adapter),
           zeros_(copy_array(zeros)),
           ones_(copy_array(ones)),
           hash_(hash),
-          params_(adapter, state, static_cast<int>(zeros_.size() + ones_.size())) {
+          params_(test.build_state(state, static_cast<int>(zeros_.size() + ones_.size()))) {
         const size_t size = zeros_.size() + ones_.size();
         auto invalid = [size](int i) { return static_cast<size_t>(i) >= size; };
         if (std::any_of(zeros_.begin(), zeros_.end(), invalid) ||
@@ -202,11 +218,11 @@ private:
     const Adapter& adapter_;
     std::vector<int> zeros_, ones_, value_;
     uint64_t hash_;
-    AdapterParams params_;
+    Owned params_;
 };
 
 py::tuple bitvector_iters(
-    const std::string& kind,
+    const NativeTest& test,
     Positions zero_pos_arr,
     Positions one_pos_arr,
     uint64_t current_hash,
@@ -219,8 +235,7 @@ py::tuple bitvector_iters(
     py::dict state,
     uint64_t /*seed unused*/
 ) {
-    const Adapter adapter = find_adapter(kind);
-    Particle particle(adapter, zero_pos_arr, one_pos_arr, current_hash, state);
+    Particle particle(test, zero_pos_arr, one_pos_arr, current_hash, state);
     const auto zero_choices = copy_array(bits_zero_arr);
     const auto one_choices = copy_array(bits_one_arr);
     const auto hashes = copy_array(hashes_arr);
@@ -246,7 +261,7 @@ py::tuple bitvector_iters(
 }
 
 py::tuple perturbate(
-    const std::string& kind,
+    const NativeTest& test,
     const std::vector<Input>& inputs,
     Hashes hashes_arr,
     long long bound_score,
@@ -255,7 +270,6 @@ py::tuple perturbate(
     int64_t need_accepted,
     py::capsule bit_generator
 ) {
-    const Adapter adapter = find_adapter(kind);
     auto* rng = static_cast<bitgen_t*>(PyCapsule_GetPointer(bit_generator.ptr(), "BitGenerator"));
     if (!rng) {
         throw py::error_already_set();
@@ -276,7 +290,7 @@ py::tuple perturbate(
         if (zeros.size() != m || ones.size() != n || !zeros.writeable() || !ones.writeable()) {
             throw py::value_error("inconsistent or read-only particle positions");
         }
-        particles.emplace_back(adapter, zeros, ones, hash, state);
+        particles.emplace_back(test, zeros, ones, hash, state);
     }
 
     int64_t accepted = 0;
@@ -312,22 +326,37 @@ py::tuple perturbate(
 }  // namespace
 
 void register_test(const std::string& name, py::capsule cap) {
-    if (std::strcmp(cap.name(), hamstest_native::capsule_name) != 0) {
+    Adapter adapter{};
+    if (PyCapsule_IsValid(cap.ptr(), hamstest_native::capsule_name_v2)) {
+        const auto* v2 = static_cast<const hamstest_native::adapter_v2*>(cap.get_pointer());
+        adapter = Adapter{*v2};
+    } else if (PyCapsule_IsValid(cap.ptr(), hamstest_native::capsule_name)) {
+        const auto* v1 = static_cast<const hamstest_native::adapter_v1*>(cap.get_pointer());
+        adapter = Adapter{{nullptr, nullptr, nullptr, v1->destroy, v1->score_from_value,
+                           v1->apply_swap, v1->current_score, v1->check_ge_bound}, v1->build};
+    } else {
         throw std::runtime_error("Invalid adapter capsule name");
     }
-    auto* ptr = static_cast<hamstest_native::adapter_v1*>(cap.get_pointer());
-    if (!ptr || !ptr->score_from_value) {
-        throw std::runtime_error("Adapter is null or missing score_from_value");
+    if (!adapter.score_from_value) {
+        throw std::runtime_error("Adapter is missing score_from_value");
     }
-    g_adapters[name] = *ptr;
+    if (!adapter.destroy_test) {
+        adapter.destroy_test = [](void*) {};
+    }
+    if (!adapter.destroy_state) {
+        adapter.destroy_state = [](void*) {};
+    }
+    g_adapters[name] = adapter;
 }
 
 PYBIND11_MODULE(_hamstest_native, m) {
     m.doc() = "Permutation test native core with dynamic adapter registry";
+    py::class_<NativeTest>(m, "NativeTest")
+        .def(py::init<const std::string&, py::dict, int>());
     m.def(
         "bitvector_iters",
         &bitvector_iters,
-        py::arg("kind"),
+        py::arg("test"),
         py::arg("zero_pos"),
         py::arg("one_pos"),
         py::arg("current_hash"),
