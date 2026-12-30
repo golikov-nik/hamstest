@@ -118,18 +118,11 @@ class Estimator:
         attempt_iters = max(
             1, int(round(self.test.test.shape()[0] * self.move_scale * 0.5 / safe_rate))
         )
-        # The native loop draws the default choices directly from NumPy.
-        # Keep calling user-defined generators through the Python loop.
-        if (
-            getattr(self.gen_zeros, "__func__", None) is Estimator.gen_zeros
-            and getattr(self.gen_ones, "__func__", None) is Estimator.gen_ones
-            and type(self.rnd) is np.random.Generator
-        ):
-            rate = perturbate_native(
-                vals[:sample_bound], cur_bound, attempt_iters, int(need_accepted), self.rnd
-            )
-            if rate is not None:
-                return rate
+        rate = perturbate_native(
+            vals[:sample_bound], cur_bound, attempt_iters, int(need_accepted), self.rnd
+        )
+        if rate is not None:
+            return rate
 
         n_iterations = 0
         n_accepted = 0

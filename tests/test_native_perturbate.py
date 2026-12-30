@@ -75,19 +75,16 @@ def test_native_perturbate_matches_python(monkeypatch, test, mode):
 
 
 @pytest.mark.parametrize("name", ["gen_zeros", "gen_ones"])
-def test_perturbate_respects_overridden_generators(monkeypatch, name):
+def test_native_perturbate_draws_indices_in_cpp(monkeypatch, name):
+    require_adapter("ks")
     est = Estimator(KSTest(3, 5), sample_size=5, seed=0)
     particles = make_particles(est)
-    calls = []
-    generate = getattr(est, name)
 
-    def custom(count):
-        calls.append(count)
-        return generate(count)
+    def unexpected(count):
+        pytest.fail(f"native loop called {name}")
 
-    monkeypatch.setattr(est, name, custom)
-    est.perturbate(particles, (-1, 0), 2, 1.0)
-    assert calls == [2] * 10
+    monkeypatch.setattr(est, name, unexpected)
+    assert est.perturbate(particles, (-1, 0), 2, 1.0) == 1.0
 
 
 @pytest.mark.parametrize("ranks", [np.arange(8) + 0.5, np.arange(8, dtype=np.int32)])
