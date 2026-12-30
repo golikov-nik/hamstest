@@ -57,8 +57,6 @@ class KSTest(SimplePermutationTest):
         return "ks"
 
     def native_perturbate_states(self, subsets):
-        if type(self) is not KSTest:
-            return None
         return [subset.export_native_state() for subset in subsets]
 
     def export_native_state(self, value: np.ndarray):

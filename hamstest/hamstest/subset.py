@@ -247,7 +247,7 @@ def perturbate_native(
     kind = _native_kind(vals[0].abstract_subset)
     if export is None or not kind or not _native_fastpath.is_test_registered(kind):
         return None
-    if any(type(v) is not PermutationTestSubset or v.test is not test for v in vals):
+    if any(v.test is not test for v in vals):
         return None
 
     states = export([v.abstract_subset for v in vals])

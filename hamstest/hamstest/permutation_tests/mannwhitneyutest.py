@@ -49,7 +49,7 @@ class MannWhitneyUTest(AbstractPermutationTest):
         # Keep per-batch reconstruction when np.dot uses a different
         # accumulator (e.g. fractional or narrow integer ranks).
         ranks = np.asarray(self.ranks)
-        if type(self) is not MannWhitneyUTest or ranks.dtype != np.int64:
+        if ranks.dtype != np.int64:
             return None
         if ranks.shape != (self.size,):
             raise ValueError("inconsistent rank vector")
