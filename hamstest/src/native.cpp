@@ -60,7 +60,7 @@ void write_array(py::array_t<T, Flags> array, const std::vector<T>& values) {
 
 using Owned = std::unique_ptr<void, void (*)(void*)>;
 
-// An estimate holds one of these across levels. Each particle borrows it
+// An estimator reuses this test across estimates. Each particle borrows it
 // only while the level is running, including while the GIL is released.
 class NativeTest {
 public:

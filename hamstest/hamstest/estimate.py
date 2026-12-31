@@ -188,15 +188,12 @@ class Estimator:
         return log_p, np.sqrt(log_var)
 
     def estimate(self, target: int, eps: float = 0) -> tuple[float, float | None]:
-        # All resampled copies share one native test for the lifetime of this estimate.
-        test = PermutationTestWithHashes(self.test.test, self.test.hashes)
-
         def gen_rand_subset() -> PermutationTestSubset:
-            value, hash = test.gen_rand_value(self.rnd)
+            value, hash = self.test.gen_rand_value(self.rnd)
             zero_pos = np.where(value == 0)[0].astype(np.int32)
             one_pos = np.where(value == 1)[0].astype(np.int32)
             return PermutationTestSubset(
-                zero_pos, one_pos, hash, test, test.test.create_subset(value)
+                zero_pos, one_pos, hash, self.test, self.test.test.create_subset(value)
             )
 
         vals = [gen_rand_subset() for _ in range(self.sample_size)]

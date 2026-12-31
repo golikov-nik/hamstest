@@ -63,16 +63,17 @@ hamstest-adapter-init my_hamstest_adapter --kind my_test
 
 The generated package contains the `pyproject.toml`, `setup.py`, Python registration hook, and a starter `src/adapter.cpp`. You only need to replace the statistic-specific C++ functions.
 
-For native adapters, `test.export_native_params()` returns the immutable parameters
-shared across the estimate. It defaults to an empty dictionary. The first native
-level calls `build_test` once. Each active subset supplies only its own mutable
-state via `subset.export_native_state()`. The adapter's `build_state` receives a
-read-only pointer to the shared test and the subset dictionary.
+For native adapters, `test.export_native_params()` returns the immutable test
+parameters. It defaults to an empty dictionary. Each `Estimator` calls `build_test`
+on first use and reuses the result across calls to `estimate()`.
+Each active subset supplies its mutable state via `subset.export_native_state()`.
+The adapter's `build_state` receives a read-only pointer to the shared test and
+the subset dictionary.
 
 For example, Mann-Whitney U shares the rank array across all levels and exports
-only the sum for each subset. Keep the ranks unchanged while the estimator runs.
+only the sum for each subset. Keep the ranks unchanged for the estimator's lifetime.
 The adapter borrows contiguous int64 arrays directly and converts other layouts
-once per estimate. Build the core and adapters from the same checkout.
+once per estimator. Build the core and adapters from the same checkout.
 
 ## Development
 

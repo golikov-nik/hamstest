@@ -33,7 +33,7 @@ class AbstractPermutationTest(ABC):
     supports_native_perturbate = True
 
     def export_native_params(self) -> dict:
-        """Return immutable parameters shared by every subset in an estimate."""
+        """Return immutable test parameters shared across calls to estimate()."""
         return {}
 
 

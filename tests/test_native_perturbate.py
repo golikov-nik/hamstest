@@ -141,7 +141,7 @@ def test_mw_only_exports_ranks_on_the_test():
         (MannWhitneyUTest(4, 7, np.arange(22)[::2]), "mannwhitneyu", "sum", 66),
     ],
 )
-def test_prepare_once_per_estimate(monkeypatch, test, kind, state_key, target):
+def test_native_test_reused_across_estimates(monkeypatch, test, kind, state_key, target):
     native = require_adapter(kind)
     est = Estimator(test, sample_size=21, seed=17)
     reference = Estimator(test, sample_size=21, seed=17)
@@ -152,14 +152,13 @@ def test_prepare_once_per_estimate(monkeypatch, test, kind, state_key, target):
     monkeypatch.setattr(native, "prepare_test", prepare)
     monkeypatch.setattr(native, "run_perturbate", run)
 
-    for i in (1, 2):
+    for _ in range(2):
         run.reset_mock()
         actual = est.estimate(target)
-        assert export.call_count == prepare.call_count == i
+        assert export.call_count == prepare.call_count == 1
         assert run.call_count > 1
-        context = run.call_args.args[0]
         for call in run.call_args_list:
-            assert call.args[0] is context
+            assert call.args[0] is est.test.native_test
             assert all(state.keys() == {state_key} for *_, state in call.args[1])
         with monkeypatch.context() as patch:
             patch.setattr(subset_module, "_native_fastpath", None)
