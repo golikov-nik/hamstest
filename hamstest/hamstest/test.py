@@ -30,8 +30,6 @@ class AbstractPermutationTest(ABC):
     def create_subset(self, value: np.ndarray) -> AbstractPermutationTestSubset:
         pass
 
-    supports_native_perturbate = True
-
     def export_native_params(self) -> dict:
         """Return immutable test parameters shared across calls to estimate()."""
         return {}

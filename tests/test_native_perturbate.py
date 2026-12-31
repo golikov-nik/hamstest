@@ -108,19 +108,9 @@ def test_native_perturbate_draws_indices_in_cpp(monkeypatch, name):
     assert est.perturbate(particles, (-1, 0), 2, 1.0) == 1.0
 
 
-@pytest.mark.parametrize("ranks", [np.arange(8) + 0.5, np.arange(8, dtype=np.int32)])
-def test_other_rank_types_keep_per_batch_updates(monkeypatch, ranks):
-    native = require_adapter("mannwhitneyu")
-    est = Estimator(MannWhitneyUTest(3, 5, ranks), sample_size=5, seed=0)
-    particles = make_particles(est)
-
-    def unexpected(*args):
-        pytest.fail("these ranks must use the original loop")
-
-    monkeypatch.setattr(native, "run_perturbate", unexpected)
-    est.perturbate(particles, (-1, 0), 2, 1.0)
-    for particle in particles:
-        assert particle.abstract_subset.sum == sum(est.test.test.ranks[particle.one_pos])
+def test_mw_rejects_fractional_ranks():
+    with pytest.raises(TypeError):
+        MannWhitneyUTest(3, 5, np.arange(8) + 0.5)
 
 
 def test_mw_only_exports_ranks_on_the_test():
@@ -138,6 +128,7 @@ def test_mw_only_exports_ranks_on_the_test():
     [
         (KSTest(4, 7, alternative="less"), "ks", "value", 26),
         (MannWhitneyUTest(4, 7, np.arange(11)), "mannwhitneyu", "sum", 33),
+        (MannWhitneyUTest(4, 7, np.arange(11, dtype=np.int32)), "mannwhitneyu", "sum", 33),
         (MannWhitneyUTest(4, 7, np.arange(22)[::2]), "mannwhitneyu", "sum", 66),
     ],
 )

@@ -144,28 +144,6 @@ class PermutationTestSubset:
             statistics_value=self.statistics_value,
         )
 
-    def _perturb_native_iters(
-        self, iters: int, bits_zero: list[int], bits_one: list[int], bound: TestValue
-    ) -> int | None:
-        native_test = _prepare_native_test(self)
-        if native_test is None:
-            return None
-        succ, new_hash, new_score = _native_fastpath.run_bitvector_iters(
-            native_test,
-            self.zero_pos,
-            self.one_pos,
-            np.uint64(self.hash),
-            self.test.hashes,
-            int(bound[0]),
-            np.uint64(bound[1]),
-            int(iters),
-            bits_zero,
-            bits_one,
-            self.abstract_subset.export_native_state(),
-        )
-        self._restore_native_result(new_hash, new_score)
-        return int(succ)
-
     def _restore_native_result(self, new_hash: int, new_score: int) -> None:
         self.hash = int(new_hash)
         N = int(len(self.zero_pos) + len(self.one_pos))
@@ -179,10 +157,6 @@ class PermutationTestSubset:
     ) -> int:
         if iters != len(bits_zero) or iters != len(bits_one):
             raise ValueError("iters must match bits_zero and bits_one lengths")
-
-        succ = self._perturb_native_iters(iters, bits_zero, bits_one, bound)
-        if succ is not None:
-            return succ
 
         successes = 0
         for t in range(iters):
@@ -226,8 +200,6 @@ def perturbate_native(
     if not vals:
         return None
     test = vals[0].test
-    if not test.test.supports_native_perturbate or any(v.test is not test for v in vals):
-        return None
     native_test = _prepare_native_test(vals[0])
     if native_test is None:
         return None

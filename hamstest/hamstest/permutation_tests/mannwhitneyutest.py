@@ -40,9 +40,7 @@ class MannWhitneyUTest(AbstractPermutationTest):
     def __init__(self, n, m, ranks):
         self.n = n
         self.m = m
-        self.ranks = np.asarray(ranks)
-        # Other dtypes need the original per-batch np.dot accumulator.
-        self.supports_native_perturbate = self.ranks.dtype == np.int64
+        self.ranks = np.asarray(ranks).astype(np.int64, order="C", casting="safe", copy=False)
 
     def shape(self) -> tuple[int, int]:
         return self.n, self.m

@@ -72,8 +72,10 @@ the subset dictionary.
 
 For example, Mann-Whitney U shares the rank array across all levels and exports
 only the sum for each subset. Keep the ranks unchanged for the estimator's lifetime.
-The adapter borrows contiguous int64 arrays directly and converts other layouts
-once per estimator. Build the core and adapters from the same checkout.
+Use integer ranks. For tied ranks, multiply both the ranks and the target by
+two to represent half-integers exactly. The test converts ranks to contiguous
+int64 once at construction and reuses an existing array when possible.
+Build the core and adapters from the same checkout.
 
 ## Development
 

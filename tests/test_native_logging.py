@@ -4,11 +4,9 @@ import hamstest.subset as subset_module
 import numpy as np
 from hamstest.estimate import Estimator
 from hamstest.permutation_tests.kstest import KSTest
-from hamstest.subset import PermutationTestSubset
 from hamstest.test import (
     AbstractPermutationTest,
     AbstractPermutationTestSubset,
-    PermutationTestWithHashes,
 )
 
 
@@ -65,22 +63,8 @@ def test_missing_runtime_adapter_logs_python_fallback(caplog, monkeypatch) -> No
     monkeypatch.setattr(subset_module, "_native_fastpath", _RegisteredFastpath())
     monkeypatch.setattr(subset_module, "_native_fastpath_import_error", None)
 
-    test = PermutationTestWithHashes(_ToyTest(), np.array([1, 2], dtype=np.uint64))
-    subset = PermutationTestSubset(
-        np.array([1], dtype=np.int32),
-        np.array([0], dtype=np.int32),
-        1,
-        test,
-        _ToySubset(np.array([1, 0], dtype=np.int32)),
-    )
-
     with caplog.at_level(logging.DEBUG, logger="hamstest"):
-        subset.perturb_if_bigger_iters(
-            1,
-            np.array([0], dtype=np.int32),
-            np.array([0], dtype=np.int32),
-            (-1, 0),
-        )
+        Estimator(_ToyTest(), sample_size=11, seed=0).estimate(1)
 
     assert "hamstest native adapter inactive for kind 'toy'" in caplog.text
     assert "no adapter registered" in caplog.text

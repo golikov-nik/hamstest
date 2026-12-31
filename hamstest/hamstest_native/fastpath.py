@@ -3,7 +3,6 @@ from .registration import is_test_registered as is_test_registered
 from .registration import registered_tests as registered_tests
 
 prepare_test = _nat.NativeTest
-run_bitvector_iters = _nat.bitvector_iters
 
 
 def run_perturbate(test, particles, hashes, bound, iters, need_accepted, bit_generator):

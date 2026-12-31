@@ -147,17 +147,15 @@ public:
         }
     }
 
-    template <typename Index>
     int run(
-        const std::vector<Index>& zero_choices,
-        const std::vector<Index>& one_choices,
-        size_t count,
+        const std::vector<uint32_t>& zero_choices,
+        const std::vector<uint32_t>& one_choices,
         const std::vector<uint64_t>& hashes,
         long long bound_score,
         uint64_t bound_hash
     ) {
         int successes = 0;
-        for (size_t step = 0; step < count; ++step) {
+        for (size_t step = 0; step < zero_choices.size(); ++step) {
             if (static_cast<size_t>(one_choices[step]) == ones_.size()) {
                 ++successes;
                 continue;
@@ -205,44 +203,6 @@ private:
     Owned params_;
 };
 
-py::tuple bitvector_iters(
-    const NativeTest& test,
-    Positions zero_pos_arr,
-    Positions one_pos_arr,
-    uint64_t current_hash,
-    Hashes hashes_arr,
-    long long bound_score,
-    uint64_t bound_hash,
-    int iters,
-    Positions bits_zero_arr,
-    Positions bits_one_arr,
-    py::dict state
-) {
-    Particle particle(test, zero_pos_arr, one_pos_arr, current_hash, state);
-    const auto zero_choices = copy_array(bits_zero_arr);
-    const auto one_choices = copy_array(bits_one_arr);
-    const auto hashes = copy_array(hashes_arr);
-    const auto count = std::min<size_t>(
-        std::max(iters, 0), std::min(zero_choices.size(), one_choices.size())
-    );
-    if (hashes_arr.size() != zero_pos_arr.size() + one_pos_arr.size()) {
-        throw py::value_error("inconsistent hash count");
-    }
-    for (size_t i = 0; i < count; ++i) {
-        if (zero_choices[i] < 0 || zero_choices[i] >= zero_pos_arr.size() ||
-            one_choices[i] < 0 || one_choices[i] > one_pos_arr.size()) {
-            throw py::value_error("swap choice out of range");
-        }
-    }
-    int successes;
-    {
-        py::gil_scoped_release release;
-        successes = particle.run(zero_choices, one_choices, count, hashes, bound_score, bound_hash);
-    }
-    const auto [hash, score] = particle.finish(zero_pos_arr, one_pos_arr);
-    return py::make_tuple(successes, hash, score);
-}
-
 py::tuple perturbate(
     const NativeTest& test,
     const std::vector<Input>& inputs,
@@ -287,7 +247,7 @@ py::tuple perturbate(
                 // draws per particle, including the no-op choice n.
                 random_bounded_uint32_fill(rng, 0, m - 1, iters, false, zeros.data());
                 random_bounded_uint32_fill(rng, 0, n, iters, false, ones.data());
-                accepted += particle.run(zeros, ones, iters, hashes, bound_score, bound_hash);
+                accepted += particle.run(zeros, ones, hashes, bound_score, bound_hash);
             }
         };
         while (accepted < need_accepted) {
@@ -322,21 +282,6 @@ PYBIND11_MODULE(_hamstest_native, m) {
     m.doc() = "Permutation test native core with dynamic adapter registry";
     py::class_<NativeTest>(m, "NativeTest")
         .def(py::init<const std::string&, py::dict, int>());
-    m.def(
-        "bitvector_iters",
-        &bitvector_iters,
-        py::arg("test"),
-        py::arg("zero_pos"),
-        py::arg("one_pos"),
-        py::arg("current_hash"),
-        py::arg("hashes"),
-        py::arg("bound_score"),
-        py::arg("bound_hash"),
-        py::arg("iters"),
-        py::arg("bits_zero"),
-        py::arg("bits_one"),
-        py::arg("state")
-    );
     m.def("perturbate", &perturbate);
     m.def("register_test", &register_test, py::arg("name"), py::arg("capsule"));
 }
