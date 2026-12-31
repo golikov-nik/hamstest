@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <deque>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -164,7 +163,8 @@ py::tuple perturbate(
         throw py::value_error("inconsistent group sizes");
     }
 
-    std::deque<Particle> particles;
+    std::vector<Particle> particles;
+    particles.reserve(inputs.size());
     for (const auto& [zeros, ones, hash, state] : inputs) {
         if (zeros.size() != m || ones.size() != n || !zeros.writeable() || !ones.writeable()) {
             throw py::value_error("inconsistent or read-only particle positions");
