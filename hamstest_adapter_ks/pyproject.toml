@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=77", "wheel", "pybind11>=2.12.0", "hamstest>=0.1.0,<0.2.0"]
+requires = ["setuptools>=77", "wheel", "pybind11>=2.12.0", "hamstest>=0.2.0,<0.3.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "hamstest-adapter-ks"
-version = "0.1.0"
+version = "0.2.0"
 description = "Native C++ adapter for hamstest Kolmogorov-Smirnov permutation tests"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -38,7 +38,7 @@ classifiers = [
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Mathematics",
 ]
-dependencies = ["hamstest>=0.1.0,<0.2.0"]
+dependencies = ["hamstest>=0.2.0,<0.3.0"]
 
 [project.urls]
 Homepage = "https://github.com/golikov-nik/hamstest"

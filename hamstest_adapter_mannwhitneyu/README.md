@@ -8,7 +8,7 @@ Native C++ adapter for `hamstest.permutation_tests.mannwhitneyutest.MannWhitneyU
 pip install hamstest-adapter-mannwhitneyu
 ```
 
-The package depends on `hamstest>=0.1.0,<0.2.0`. When installed, importing
+The package depends on `hamstest>=0.2.0,<0.3.0`. When installed, importing
 `hamstest.permutation_tests.mannwhitneyutest.MannWhitneyUTest` registers this
 adapter and lets `hamstest` use the native fast path automatically.
 

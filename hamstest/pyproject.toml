@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hamstest"
-version = "0.1.1"
+version = "0.2.0"
 description = "Estimate very small p-values in permutation tests using multilevel splitting"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -46,8 +46,8 @@ dependencies = [
 
 [project.optional-dependencies]
 adapters = [
-    "hamstest-adapter-ks>=0.1.0,<0.2.0",
-    "hamstest-adapter-mannwhitneyu>=0.1.0,<0.2.0",
+    "hamstest-adapter-ks>=0.2.0,<0.3.0",
+    "hamstest-adapter-mannwhitneyu>=0.2.0,<0.3.0",
 ]
 plotting = [
     "joblib>=1.3",

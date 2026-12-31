@@ -18,9 +18,9 @@ def setup_adapter(
     package: str,
     extension: str,
     sources=("src/adapter.cpp",),
-    version: str = "0.1.0",
+    version: str = "0.2.0",
     description: str | None = None,
-    install_requires=("hamstest>=0.1.0",),
+    install_requires=("hamstest>=0.2.0,<0.3.0",),
     cxx_std: int = 17,
     **kwargs,
 ):

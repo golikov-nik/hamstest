@@ -63,15 +63,15 @@ def create_adapter_project(
     write_file(
         target / "pyproject.toml",
         f"""[build-system]
-requires = ["setuptools>=69", "wheel", "pybind11>=2.12.0", "hamstest>=0.1.0"]
+requires = ["setuptools>=69", "wheel", "pybind11>=2.12.0", "hamstest>=0.2.0,<0.3.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "{distribution}"
-version = "0.1.0"
+version = "0.2.0"
 description = "{description}"
 requires-python = ">=3.10"
-dependencies = ["hamstest>=0.1.0"]
+dependencies = ["hamstest>=0.2.0,<0.3.0"]
 """,
         force=force,
     )
