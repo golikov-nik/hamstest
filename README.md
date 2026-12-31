@@ -105,17 +105,18 @@ pytest
 ## Quick start
 
 ```python
-from hamstest import Estimator, ResamplingOptions, BoundarySelectionOptions
+import math
+
+from hamstest import Estimator
 from hamstest.permutation_tests.kstest import KSTest
 
 n, m = 100, 900
 test = KSTest(n, m)
-target = int(0.333 * n * m)   # score threshold corresponding to target p-value
+target = int(0.333 * n * m)  # score threshold corresponding to target p-value
 
 est = Estimator(test, sample_size=101, move_scale=1.0)
 log_p, log_err = est.estimate(target)
 
-import math
 print(f"log10(p) = {log_p / math.log(10):.2f} ± {log_err / math.log(10):.2f}")
 ```
 
@@ -124,8 +125,9 @@ print(f"log10(p) = {log_p / math.log(10):.2f} ± {log_err / math.log(10):.2f}")
 Subclass two abstract classes:
 
 ```python
-from hamstest import AbstractPermutationTest, AbstractPermutationTestSubset
 import numpy as np
+from hamstest import AbstractPermutationTest, AbstractPermutationTestSubset
+
 
 class MyTestSubset(AbstractPermutationTestSubset):
     def get_score(self) -> int:
@@ -137,8 +139,8 @@ class MyTestSubset(AbstractPermutationTestSubset):
         # Possibly recalculate internal data, e.g. sum in Mann-Whitney U test
         ...
 
-    def copy(self) -> 'MyTestSubset':
-        ...
+    def copy(self) -> "MyTestSubset": ...
+
 
 class MyTest(AbstractPermutationTest):
     def shape(self) -> tuple[int, int]:
