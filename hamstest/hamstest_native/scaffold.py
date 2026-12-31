@@ -8,38 +8,32 @@ ADAPTER_CPP = """#include <pybind11/pybind11.h>
 
 namespace py = pybind11;
 
-struct TestParams {};
-struct State {
-    const TestParams& test;
+namespace {
+
+// Track the sum of the selected indices.
+struct Test {
+    using State = long long;
+
+    Test(py::dict /*params*/, int /*size*/) {}
+
+    State build_state(py::dict subset) const {
+        return subset["sum"].cast<State>();
+    }
+
+    void apply_swap(State& sum, int zero, int one) const {
+        sum += zero - one;
+    }
+
+    long long current_score(State sum) const {
+        return sum;
+    }
 };
 
-static void* build_test(PyObject* /*params*/, int /*size*/) {
-    return new TestParams();
-}
-
-static void* build_state(const void* test, PyObject* /*state*/, int /*size*/) {
-    return new State{*static_cast<const TestParams*>(test)};
-}
-
-// A rejected proposal calls apply_swap again with the indices reversed.
-static void apply_swap(void* /*state*/, int /*zero*/, int /*one*/) {}
-
-static long long current_score(const void* /*state*/) {
-    return 0;
-}
-
-static hamstest_native::Adapter ADAPTER {
-    build_test,
-    [](void* test) { delete static_cast<TestParams*>(test); },
-    build_state,
-    [](void* state) { delete static_cast<State*>(state); },
-    apply_swap,
-    current_score,
-};
+}  // namespace
 
 PYBIND11_MODULE(@EXTENSION@, m) {
     m.doc() = "@DESCRIPTION@";
-    hamstest_native::bind_adapter_module(m, ADAPTER);
+    hamstest_native::bind_adapter_module<Test>(m);
 }
 """
 

@@ -61,18 +61,22 @@ To start a new C++ adapter package:
 hamstest-adapter-init my_hamstest_adapter --kind my_test
 ```
 
-The generated package contains the `pyproject.toml`, `setup.py`, Python registration hook, and a starter `src/adapter.cpp`. You only need to replace the statistic-specific C++ functions.
+The generated `src/adapter.cpp` defines a test that sums the selected indices.
+Replace its statistic with your own and register the class with
+`hamstest_native::bind_adapter_module<Test>(m)`.
 
-For native adapters, `test.export_native_params()` returns the immutable test
-parameters. It defaults to an empty dictionary. Each `Estimator` calls `build_test`
-on first use and reuses the result across calls to `estimate()`.
-Each active subset supplies its mutable state via `subset.export_native_state()`.
-The adapter's `build_state` receives a read-only pointer to the shared test and
-the subset dictionary. Implement `apply_swap` to update the state in place and
-`current_score` to return its integer score. To undo a rejected swap, the core
-calls `apply_swap` with the two indices reversed. After each level,
-`subset.restore_native_state(one_pos, score)` updates the Python subset in place.
-The Mann-Whitney U subset uses the returned score as its new rank sum.
+- The constructor receives `test.export_native_params()` (an empty dictionary by
+  default) and the total number of elements. The estimator constructs the test
+  on first use and shares it across all subsets and calls to `estimate()`.
+- Define a movable `Test::State` for one subset. At the start of each level,
+  `build_state` gets the dictionary from `subset.export_native_state()` and
+  returns a new state for that subset.
+- `apply_swap(state, zero, one)` adds the element at `zero` and removes the
+  element at `one`. `current_score(state)` returns the integer statistic.
+  Both methods run without the GIL. The library undoes rejected swaps by
+  calling `apply_swap` with the indices reversed.
+- At the end of the level, `subset.restore_native_state(one_pos, score)`
+  updates the Python subset in place.
 
 For example, Mann-Whitney U shares the rank array across all levels and exports
 only the sum for each subset. Keep the ranks unchanged for the estimator's lifetime.
