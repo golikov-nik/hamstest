@@ -43,6 +43,7 @@ class Estimator:
     ):
         self.sample_size = sample_size
         self.rnd = np.random.default_rng(seed)
+        self.pcg = PCG32(*self.rnd.bit_generator.random_raw(2))
         self.move_scale = move_scale
         self.test = PermutationTestWithHashes(
             test, np.asarray(self.rnd.integers(2**63, size=test.size), dtype=np.uint64)
@@ -108,9 +109,9 @@ class Estimator:
         safe_rate = max(last_acceptance_rate, 1e-4)
         attempt_iters = max(1, round(n * self.move_scale * 0.5 / safe_rate))
 
-        # Both paths start each level with the same PCG32 state and stream.
-        rng = PCG32(*self.rnd.bit_generator.random_raw(2))
-        rate = perturbate_native(vals[:sample_bound], cur_bound, attempt_iters, need_accepted, rng)
+        rate = perturbate_native(
+            vals[:sample_bound], cur_bound, attempt_iters, need_accepted, self.pcg
+        )
         if rate is not None:
             return rate
 
@@ -119,8 +120,8 @@ class Estimator:
             for sample_id in range(sample_bound):
                 accepted += vals[sample_id].perturb_if_bigger_iters(
                     attempt_iters,
-                    rng.integers(m, attempt_iters),
-                    rng.integers(n + 1, attempt_iters),
+                    self.pcg.integers(m, attempt_iters),
+                    self.pcg.integers(n + 1, attempt_iters),
                     cur_bound,
                 )
             return accepted

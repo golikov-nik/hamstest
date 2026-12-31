@@ -151,7 +151,7 @@ py::tuple perturbate(
     std::pair<long long, uint64_t> bound,
     int iters,
     int64_t need_accepted,
-    pcg32 rng
+    pcg32& rng
 ) {
     const auto hashes = copy_array(hashes_arr);
     if (inputs.empty() || iters <= 0 || need_accepted <= 0 ||

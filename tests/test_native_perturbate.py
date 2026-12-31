@@ -74,6 +74,7 @@ def test_native_perturbate_matches_python(monkeypatch, test, mode):
     native = require_adapter(particles[0].abstract_subset.native_kind())
     other = Estimator(test, sample_size=5, seed=91, resampling_options=mode)
     reference = make_particles(other)
+    numpy_state = est.rnd.bit_generator.state
     run = native.run_perturbate
     calls = []
 
@@ -90,7 +91,7 @@ def test_native_perturbate_matches_python(monkeypatch, test, mode):
             patch.setattr(native, "is_test_registered", lambda _: False)
             expected = other.perturbate(reference, bound, 2, rate)
         assert actual == expected
-        assert est.rnd.bit_generator.state == other.rnd.bit_generator.state
+        assert est.rnd.bit_generator.state == other.rnd.bit_generator.state == numpy_state
         for a, b in zip(particles, reference, strict=True):
             assert a.get_value() == b.get_value()
             assert a.abstract_subset.get_score() == b.abstract_subset.get_score()
@@ -98,6 +99,7 @@ def test_native_perturbate_matches_python(monkeypatch, test, mode):
             np.testing.assert_array_equal(a.one_pos, b.one_pos)
             if isinstance(test, KSTest):
                 np.testing.assert_array_equal(a.abstract_subset.value, b.abstract_subset.value)
+    np.testing.assert_array_equal(est.pcg.integers(2**16, 8), other.pcg.integers(2**16, 8))
     assert calls == [5 if mode == ResamplingOptions.FULL else 2] * 3
 
 
@@ -151,6 +153,7 @@ def test_mw_only_exports_ranks_on_the_test():
 def test_native_test_reused_across_estimates(monkeypatch, test, kind, state_key, target):
     native = require_adapter(kind)
     est = Estimator(test, sample_size=21, seed=17)
+    pcg = est.pcg
     reference = Estimator(test, sample_size=21, seed=17)
     export = Mock(wraps=test.export_native_params)
     prepare = Mock(wraps=native.prepare_test)
@@ -166,6 +169,7 @@ def test_native_test_reused_across_estimates(monkeypatch, test, kind, state_key,
         assert run.call_count > 1
         for call in run.call_args_list:
             assert call.args[0] is est.test.native_test
+            assert call.args[-1] is pcg
             assert all(state.keys() == {state_key} for *_, state in call.args[1])
         with monkeypatch.context() as patch:
             patch.setattr(native, "is_test_registered", lambda _: False)
