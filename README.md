@@ -85,6 +85,13 @@ two to represent half-integers exactly. The test converts ranks to contiguous
 int64 once at construction and reuses an existing array when possible.
 Build the core and adapters from the same checkout.
 
+## Reproducibility
+
+For a fixed seed, KS and Mann–Whitney U estimates agree with and without their
+C++ adapters. At each level, NumPy seeds one PCG32 stream for the proposed swaps.
+Both paths draw indices from the same implementation in the compiled core.
+Estimates for a given seed can differ from versions that drew indices with NumPy.
+
 ## Development
 
 ```bash

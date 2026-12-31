@@ -8,7 +8,7 @@ from hamstest.test import PermutationTestWithHashes
 
 def require_adapter(kind):
     fastpath = subset_module._native_fastpath
-    if fastpath is None or not fastpath.is_test_registered(kind):
+    if not fastpath.is_test_registered(kind):
         pytest.skip(f"native adapter {kind!r} is not installed")
     return fastpath
 
@@ -55,7 +55,7 @@ def test_native_ks_score_exceeds_int32(alternative):
         (-1, 0),
         1,
         1,
-        np.random.default_rng(0).bit_generator,
+        fastpath.PCG32(0, 1),
     )
     value.fill(0)
     value[ones] = 1

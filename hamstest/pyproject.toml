@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=77", "wheel", "pybind11>=2.12.0", "numpy>=2.0"]
+requires = ["setuptools>=77", "wheel", "pybind11>=2.12.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -9,7 +9,7 @@ description = "Estimate very small p-values in permutation tests using multileve
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "vendor/pcg-cpp/LICENSE-MIT.txt"]
 authors = [
     { name = "Nikita Golikov" },
     { name = "Vladimir Sukhov" },

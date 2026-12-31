@@ -45,6 +45,13 @@ log_pvalue, log_pvalue_stderr = estimator.estimate(target_score)
 `hamstest`: `AbstractPermutationTest` and `AbstractPermutationTestSubset`.
 The package also ships reference implementations in `hamstest.permutation_tests`.
 
+## Reproducibility
+
+For a fixed seed, KS and Mann–Whitney U estimates agree with and without their
+C++ adapters. At each level, NumPy seeds one PCG32 stream for the proposed swaps.
+Both paths draw indices from the same implementation in the compiled core.
+Estimates for a given seed can differ from versions that drew indices with NumPy.
+
 ## Adapter packages
 
 The package includes the C++ dispatcher and a helper command for starting custom
