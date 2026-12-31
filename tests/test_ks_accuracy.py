@@ -84,4 +84,6 @@ def test_ks_test_uses_simple_permutation_test_with_native_hooks() -> None:
 
     assert isinstance(test, SimplePermutationTest)
     assert subset.native_kind() == "ks"
-    assert subset.export_native_state()["alt"] == 1
+    assert test.export_native_params() == {"alt": 1, "n": 2, "m": 2}
+    assert subset.export_native_state().keys() == {"value"}
+    assert subset.export_native_state()["value"] is subset.value

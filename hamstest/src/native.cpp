@@ -2,12 +2,18 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <numpy/random/distributions.h>
+
 #include <algorithm>
 #include <cstdint>
-#include <cstring>
+#include <deque>
+#include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "hamstest_native/adapter.hpp"
@@ -16,7 +22,10 @@ namespace py = pybind11;
 
 namespace {
 
-using Adapter = hamstest_native::adapter_v1;
+using hamstest_native::detail::Adapter;
+using Positions = py::array_t<int, py::array::c_style | py::array::forcecast>;
+using Hashes = py::array_t<uint64_t, py::array::c_style | py::array::forcecast>;
+using Input = std::tuple<Positions, Positions, uint64_t, py::dict>;
 
 std::unordered_map<std::string, Adapter> g_adapters;
 
@@ -41,208 +50,166 @@ std::vector<T> copy_array(py::array_t<T, Flags> array) {
 template <typename T, int Flags>
 void write_array(py::array_t<T, Flags> array, const std::vector<T>& values) {
     auto view = array.template mutable_unchecked<1>();
+    if (view.shape(0) != static_cast<py::ssize_t>(values.size())) {
+        throw py::value_error("particle size changed during perturbation");
+    }
     for (py::ssize_t i = 0; i < static_cast<py::ssize_t>(values.size()); ++i) {
         view(i) = values[static_cast<size_t>(i)];
     }
 }
 
-std::vector<int> value_from_positions(const std::vector<int>& one_positions, int N) {
-    std::vector<int> value(static_cast<size_t>(N), 0);
-    for (int index : one_positions) {
-        value[static_cast<size_t>(index)] = 1;
-    }
-    return value;
-}
+using Owned = std::unique_ptr<void, void (*)(void*)>;
 
-class AdapterParams {
+// An estimator reuses this test across estimates. Each particle borrows it
+// only while the level is running, including while the GIL is released.
+class NativeTest {
 public:
-    AdapterParams(const Adapter& adapter, py::dict state, int N)
-        : adapter_(adapter),
-          params_(adapter_.build ? adapter_.build(state.ptr(), N) : nullptr) {}
+    NativeTest(const std::string& kind, py::dict params, int size)
+        : adapter(find_adapter(kind)), size(size),
+          test_(adapter.build_test(params.ptr(), size), adapter.destroy_test) {}
 
-    AdapterParams(const AdapterParams&) = delete;
-    AdapterParams& operator=(const AdapterParams&) = delete;
+    Owned build_state(py::dict state, int length) const {
+        if (length != size) {
+            throw py::value_error("particle size does not match test");
+        }
+        return {adapter.build_state(test_.get(), state.ptr()), adapter.destroy_state};
+    }
 
-    ~AdapterParams() {
-        if (adapter_.destroy && params_) {
-            adapter_.destroy(params_);
+    const Adapter adapter;
+    const int size;
+
+private:
+    Owned test_;
+};
+
+// Keep the mutable state across all sweeps of a level. Destroy it only
+// after reacquiring the GIL, before releasing the shared test.
+class Particle {
+public:
+    Particle(const NativeTest& test, Positions zeros, Positions ones, uint64_t hash, py::dict state)
+        : adapter_(test.adapter),
+          zeros_(copy_array(zeros)),
+          ones_(copy_array(ones)),
+          hash_(hash),
+          state_(test.build_state(state, static_cast<int>(zeros_.size() + ones_.size()))) {
+        const size_t size = zeros_.size() + ones_.size();
+        auto invalid = [size](int i) { return static_cast<size_t>(i) >= size; };
+        if (std::any_of(zeros_.begin(), zeros_.end(), invalid) ||
+            std::any_of(ones_.begin(), ones_.end(), invalid)) {
+            throw py::value_error("particle position out of range");
         }
     }
 
-    void* get() const {
-        return params_;
+    int run(
+        const std::vector<uint32_t>& zero_choices,
+        const std::vector<uint32_t>& one_choices,
+        const std::vector<uint64_t>& hashes,
+        long long bound_score,
+        uint64_t bound_hash
+    ) {
+        return adapter_.run_batch(
+            state_.get(),
+            {
+                zeros_.data(), ones_.data(), hash_, ones_.size(),
+                zero_choices.data(), one_choices.data(), zero_choices.size(),
+                hashes.data(), bound_score, bound_hash,
+            }
+        );
+    }
+
+    std::pair<uint64_t, long long> finish(Positions zeros, Positions ones) const {
+        const auto score = adapter_.current_score(state_.get());
+        write_array(zeros, zeros_);
+        write_array(ones, ones_);
+        return {hash_, score};
     }
 
 private:
     const Adapter& adapter_;
-    void* params_;
+    std::vector<int> zeros_, ones_;
+    uint64_t hash_;
+    Owned state_;
 };
 
-long long current_score(
-    const Adapter& adapter,
-    const void* params,
-    const std::vector<int>& value
-) {
-    if (adapter.current_score) {
-        return adapter.current_score(params);
-    }
-    if (!adapter.score_from_value) {
-        throw std::runtime_error("adapter missing score_from_value");
-    }
-    return adapter.score_from_value(params, value.data(), static_cast<int>(value.size()));
-}
-
-bool score_hash_exceeds_bound(
-    const Adapter& adapter,
-    void* params,
-    const std::vector<int>& value,
+py::tuple perturbate(
+    const NativeTest& test,
+    const std::vector<Input>& inputs,
+    Hashes hashes_arr,
     long long bound_score,
     uint64_t bound_hash,
-    uint64_t current_hash
+    int iters,
+    int64_t need_accepted,
+    py::capsule bit_generator
 ) {
-    if (adapter.current_score || !adapter.check_ge_bound) {
-        const long long score = current_score(adapter, params, value);
-        return score > bound_score || (score == bound_score && current_hash > bound_hash);
+    auto* rng = static_cast<bitgen_t*>(PyCapsule_GetPointer(bit_generator.ptr(), "BitGenerator"));
+    if (!rng) {
+        throw py::error_already_set();
+    }
+    const auto hashes = copy_array(hashes_arr);
+    if (inputs.empty() || iters <= 0 || need_accepted <= 0 ||
+        hashes.size() > std::numeric_limits<int>::max()) {
+        throw py::value_error("invalid perturbation dimensions");
+    }
+    const auto m = std::get<0>(inputs.front()).size();
+    const auto n = std::get<1>(inputs.front()).size();
+    if (m == 0 || n == 0 || m + n != static_cast<py::ssize_t>(hashes.size())) {
+        throw py::value_error("inconsistent group sizes");
     }
 
-    const long long score_to_reach = current_hash > bound_hash
-        ? bound_score
-        : bound_score + 1;
-    return adapter.check_ge_bound(
-        params,
-        value.data(),
-        static_cast<int>(value.size()),
-        score_to_reach
-    );
+    std::deque<Particle> particles;
+    for (const auto& [zeros, ones, hash, state] : inputs) {
+        if (zeros.size() != m || ones.size() != n || !zeros.writeable() || !ones.writeable()) {
+            throw py::value_error("inconsistent or read-only particle positions");
+        }
+        particles.emplace_back(test, zeros, ones, hash, state);
+    }
+
+    int64_t accepted = 0;
+    int64_t sweeps = 0;
+    {
+        py::gil_scoped_release release;
+        std::vector<uint32_t> zeros(iters), ones(iters);
+        auto sweep = [&]() {
+            for (auto& particle : particles) {
+                // NumPy uses inclusive ranges here. Preserve the two Generator.integers
+                // draws per particle, including the no-op choice n.
+                random_bounded_uint32_fill(rng, 0, m - 1, iters, false, zeros.data());
+                random_bounded_uint32_fill(rng, 0, n, iters, false, ones.data());
+                accepted += particle.run(zeros, ones, hashes, bound_score, bound_hash);
+            }
+        };
+        while (accepted < need_accepted) {
+            sweep();
+            ++sweeps;
+        }
+        for (int64_t i = 0; i < sweeps; ++i) {
+            sweep();
+        }
+    }
+
+    py::list results;
+    for (size_t i = 0; i < particles.size(); ++i) {
+        results.append(particles[i].finish(std::get<0>(inputs[i]), std::get<1>(inputs[i])));
+    }
+    return py::make_tuple(accepted, 2 * sweeps * particles.size() * iters, results);
 }
 
 }  // namespace
 
-py::tuple bitvector_iters(
-    const std::string& kind,
-    py::array_t<int, py::array::c_style | py::array::forcecast> zero_pos_arr,
-    py::array_t<int, py::array::c_style | py::array::forcecast> one_pos_arr,
-    uint64_t current_hash,
-    py::array_t<uint64_t, py::array::c_style | py::array::forcecast> hashes_arr,
-    long long bound_score,
-    uint64_t bound_hash,
-    int iters,
-    py::array_t<int, py::array::c_style | py::array::forcecast> bits_zero_arr,
-    py::array_t<int, py::array::c_style | py::array::forcecast> bits_one_arr,
-    py::object state_obj,
-    uint64_t /*seed unused*/
-) {
-    const Adapter adapter = find_adapter(kind);
-
-    std::vector<int> zero_positions = copy_array(zero_pos_arr);
-    std::vector<int> one_positions = copy_array(one_pos_arr);
-    const std::vector<int> zero_choices = copy_array(bits_zero_arr);
-    const std::vector<int> one_choices = copy_array(bits_one_arr);
-    const std::vector<uint64_t> hashes = copy_array(hashes_arr);
-
-    auto state = state_obj.cast<py::dict>();
-    const int N = static_cast<int>(zero_positions.size() + one_positions.size());
-    std::vector<int> value = value_from_positions(one_positions, N);
-    AdapterParams params(adapter, state, N);
-
-    uint64_t hash = current_hash;
-    int successes = 0;
-    long long final_score;
-    const int requested_iters = std::max(iters, 0);
-    const auto iteration_count = std::min<size_t>(
-        static_cast<size_t>(requested_iters),
-        std::min(zero_choices.size(), one_choices.size())
-    );
-
-    {
-        // Keep Python-facing writes below outside the GIL release scope.
-        py::gil_scoped_release release;
-
-        for (size_t step = 0; step < iteration_count; ++step) {
-            const int zero_choice = zero_choices[step];
-            const int one_choice = one_choices[step];
-
-            const int zero_index = zero_positions[static_cast<size_t>(zero_choice)];
-            if (one_choice == static_cast<int>(one_positions.size())) {
-                ++successes;
-                continue;
-            }
-
-            const int one_index = one_positions[static_cast<size_t>(one_choice)];
-            const int old_zero_value = value[static_cast<size_t>(zero_index)];
-            const int old_one_value = value[static_cast<size_t>(one_index)];
-
-            value[static_cast<size_t>(zero_index)] = 1;
-            value[static_cast<size_t>(one_index)] = 0;
-            const bool adapter_updated = adapter.apply_swap
-                ? adapter.apply_swap(params.get(), zero_index, one_index)
-                : false;
-
-            hash ^= hashes[static_cast<size_t>(zero_index)];
-            hash ^= hashes[static_cast<size_t>(one_index)];
-
-            if (score_hash_exceeds_bound(
-                    adapter,
-                    params.get(),
-                    value,
-                    bound_score,
-                    bound_hash,
-                    hash
-                )) {
-                std::swap(
-                    zero_positions[static_cast<size_t>(zero_choice)],
-                    one_positions[static_cast<size_t>(one_choice)]
-                );
-                ++successes;
-            } else {
-                if (adapter_updated) {
-                    adapter.apply_swap(params.get(), one_index, zero_index);
-                }
-                value[static_cast<size_t>(zero_index)] = old_zero_value;
-                value[static_cast<size_t>(one_index)] = old_one_value;
-                hash ^= hashes[static_cast<size_t>(one_index)];
-                hash ^= hashes[static_cast<size_t>(zero_index)];
-            }
-        }
-
-        // A bound check may exit early. Score the final, accepted state exactly once.
-        final_score = current_score(adapter, params.get(), value);
-    }
-
-    write_array(zero_pos_arr, zero_positions);
-    write_array(one_pos_arr, one_positions);
-
-    return py::make_tuple(successes, py::int_(hash), final_score);
-}
-
 void register_test(const std::string& name, py::capsule cap) {
-    if (std::strcmp(cap.name(), hamstest_native::capsule_name) != 0) {
-        throw std::runtime_error("Invalid adapter capsule name");
+    auto* adapter = static_cast<const Adapter*>(
+        PyCapsule_GetPointer(cap.ptr(), hamstest_native::detail::capsule_name)
+    );
+    if (!adapter) {
+        throw py::error_already_set();
     }
-    auto* ptr = static_cast<hamstest_native::adapter_v1*>(cap.get_pointer());
-    if (!ptr || !ptr->score_from_value) {
-        throw std::runtime_error("Adapter is null or missing score_from_value");
-    }
-    g_adapters[name] = *ptr;
+    g_adapters[name] = *adapter;
 }
 
 PYBIND11_MODULE(_hamstest_native, m) {
     m.doc() = "Permutation test native core with dynamic adapter registry";
-    m.def(
-        "bitvector_iters",
-        &bitvector_iters,
-        py::arg("kind"),
-        py::arg("zero_pos"),
-        py::arg("one_pos"),
-        py::arg("current_hash"),
-        py::arg("hashes"),
-        py::arg("bound_score"),
-        py::arg("bound_hash"),
-        py::arg("iters"),
-        py::arg("bits_zero"),
-        py::arg("bits_one"),
-        py::arg("state"),
-        py::arg("seed")
-    );
+    py::class_<NativeTest>(m, "NativeTest")
+        .def(py::init<const std::string&, py::dict, int>());
+    m.def("perturbate", &perturbate);
     m.def("register_test", &register_test, py::arg("name"), py::arg("capsule"));
 }

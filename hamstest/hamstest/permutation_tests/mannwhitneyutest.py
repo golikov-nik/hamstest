@@ -29,7 +29,10 @@ class MannWhitneyUTestSubset(AbstractPermutationTestSubset):
         return "mannwhitneyu"
 
     def export_native_state(self):
-        return {"sum": int(self.sum), "ranks": np.asarray(self.test.ranks, dtype=np.int64)}
+        return {"sum": int(self.sum)}
+
+    def restore_native_state(self, one_pos: np.ndarray, score: int) -> None:
+        self.sum = score
 
     @classmethod
     def from_subset(cls, test: "MannWhitneyUTest", value: np.ndarray):
@@ -40,10 +43,15 @@ class MannWhitneyUTest(AbstractPermutationTest):
     def __init__(self, n, m, ranks):
         self.n = n
         self.m = m
-        self.ranks = ranks
+        self.ranks = np.asarray(ranks).astype(np.int64, order="C", casting="safe", copy=False)
 
     def shape(self) -> tuple[int, int]:
         return self.n, self.m
+
+    def export_native_params(self):
+        if self.ranks.shape != (self.size,):
+            raise ValueError("inconsistent rank vector")
+        return {"ranks": self.ranks}
 
     def create_subset(self, value: np.ndarray) -> AbstractPermutationTestSubset:
         return MannWhitneyUTestSubset.from_subset(self, value)

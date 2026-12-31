@@ -30,6 +30,10 @@ class AbstractPermutationTest(ABC):
     def create_subset(self, value: np.ndarray) -> AbstractPermutationTestSubset:
         pass
 
+    def export_native_params(self) -> dict:
+        """Return immutable test parameters shared across calls to estimate()."""
+        return {}
+
 
 class SimplePermutationTestSubset(AbstractPermutationTestSubset):
     def __init__(self, test: "SimplePermutationTest", value: np.ndarray):
@@ -52,11 +56,12 @@ class SimplePermutationTestSubset(AbstractPermutationTestSubset):
             return None
         return native_kind()
 
-    def export_native_state(self) -> object | None:
-        export_native_state = getattr(self.test, "export_native_state", None)
-        if export_native_state is None:
-            return None
-        return export_native_state(self.value)
+    def export_native_state(self) -> dict[str, np.ndarray]:
+        return {"value": self.value}
+
+    def restore_native_state(self, one_pos: np.ndarray, score: int) -> None:
+        self.value.fill(0)
+        self.value[one_pos] = 1
 
 
 class SimplePermutationTest(AbstractPermutationTest):
@@ -74,6 +79,7 @@ class PermutationTestWithHashes:
             raise ValueError("hash count must match permutation test size")
         self.test = test
         self.hashes = hashes
+        self.native_test = None
 
     def gen_rand_value(self, rnd: np.random.Generator) -> tuple[np.ndarray, int]:
         a = np.zeros(self.test.size, dtype=np.int32)

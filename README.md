@@ -61,7 +61,29 @@ To start a new C++ adapter package:
 hamstest-adapter-init my_hamstest_adapter --kind my_test
 ```
 
-The generated package contains the `pyproject.toml`, `setup.py`, Python registration hook, and a starter `src/adapter.cpp`. You only need to replace the statistic-specific C++ functions.
+The generated `src/adapter.cpp` defines a test that sums the selected indices.
+Replace its statistic with your own and register the class with
+`hamstest_native::bind_adapter_module<Test>(m)`.
+
+- The constructor receives `test.export_native_params()` (an empty dictionary by
+  default) and the total number of elements. The estimator constructs the test
+  on first use and shares it across all subsets and calls to `estimate()`.
+- Define a movable `Test::State` for one subset. At the start of each level,
+  `build_state` gets the dictionary from `subset.export_native_state()` and
+  returns a new state for that subset.
+- `apply_swap(state, zero, one)` adds the element at `zero` and removes the
+  element at `one`. `current_score(state)` returns the integer statistic.
+  Both methods run without the GIL. The library undoes rejected swaps by
+  calling `apply_swap` with the indices reversed.
+- At the end of the level, `subset.restore_native_state(one_pos, score)`
+  updates the Python subset in place.
+
+For example, Mann-Whitney U shares the rank array across all levels and exports
+only the sum for each subset. Keep the ranks unchanged for the estimator's lifetime.
+Use integer ranks. For tied ranks, multiply both the ranks and the target by
+two to represent half-integers exactly. The test converts ranks to contiguous
+int64 once at construction and reuses an existing array when possible.
+Build the core and adapters from the same checkout.
 
 ## Development
 

@@ -8,32 +8,32 @@ ADAPTER_CPP = """#include <pybind11/pybind11.h>
 
 namespace py = pybind11;
 
-struct Params {};
+namespace {
 
-static void* build(PyObject* /*state*/, int /*n*/) {
-    return new Params();
-}
+// Track the sum of the selected indices.
+struct Test {
+    using State = long long;
 
-static void destroy(void* params) {
-    delete static_cast<Params*>(params);
-}
+    Test(py::dict /*params*/, int /*size*/) {}
 
-static long long score_from_value(const void* /*params*/, const int* /*value*/, int /*n*/) {
-    return 0;
-}
+    State build_state(py::dict subset) const {
+        return subset["sum"].cast<State>();
+    }
 
-static hamstest_native::adapter_v1 ADAPTER {
-    build,
-    destroy,
-    score_from_value,
-    nullptr,
-    nullptr,
-    nullptr,
+    void apply_swap(State& sum, int zero, int one) const {
+        sum += zero - one;
+    }
+
+    long long current_score(State sum) const {
+        return sum;
+    }
 };
+
+}  // namespace
 
 PYBIND11_MODULE(@EXTENSION@, m) {
     m.doc() = "@DESCRIPTION@";
-    hamstest_native::bind_adapter_module(m, ADAPTER);
+    hamstest_native::bind_adapter_module<Test>(m);
 }
 """
 
