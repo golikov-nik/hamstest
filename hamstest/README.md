@@ -36,7 +36,7 @@ from hamstest import Estimator
 from hamstest.permutation_tests.kstest import KSTest
 
 test = KSTest(100, 900)
-target_score = int(0.333 * 100 * 900)
+target_score = 30_000  # D+ >= 1/3, scaled by n * m
 estimator = Estimator(test, sample_size=101, seed=0)
 log_pvalue, log_pvalue_stderr = estimator.estimate(target_score)
 ```
@@ -47,11 +47,10 @@ The package also ships reference implementations in `hamstest.permutation_tests`
 
 ## Reproducibility
 
-For a fixed seed, KS and Mann–Whitney U estimates agree with and without their
-C++ adapters. Each estimator seeds one PCG32 stream for swap indices at construction.
-Both paths advance that stream across levels and successive calls to `estimate()`.
-Create a separate estimator in each worker for parallel runs.
-Estimates for a given seed can differ from versions that drew indices with NumPy.
+To repeat a run, create a new `Estimator` with the same `seed` and inputs.
+Successive calls to `estimate()` advance the random stream. For independent
+parallel runs, give each worker its own estimator and a distinct seed.
+The KS and Mann–Whitney U tests give the same results with or without their C++ adapters.
 
 ## Adapter packages
 
