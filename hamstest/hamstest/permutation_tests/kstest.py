@@ -58,6 +58,3 @@ class KSTest(SimplePermutationTest):
 
     def export_native_params(self):
         return {"alt": self._alternative, "n": self.n, "m": self.m}
-
-    def export_native_state(self, value: np.ndarray):
-        return {"value": value}

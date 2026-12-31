@@ -56,11 +56,8 @@ class SimplePermutationTestSubset(AbstractPermutationTestSubset):
             return None
         return native_kind()
 
-    def export_native_state(self) -> object | None:
-        export_native_state = getattr(self.test, "export_native_state", None)
-        if export_native_state is None:
-            return None
-        return export_native_state(self.value)
+    def export_native_state(self) -> dict[str, np.ndarray]:
+        return {"value": self.value}
 
     def restore_native_state(self, one_pos: np.ndarray, score: int) -> None:
         self.value.fill(0)
