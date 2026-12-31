@@ -66,25 +66,8 @@ void* build_state(const void* test, PyObject* state, int N) {
     return new KSState{ks, std::move(positions)};
 }
 
-long long score_from_value(const void* params, const int* value, int N) {
-    const auto& ks = static_cast<const KSState*>(params)->test;
-    const long long scale = ks.N;
-    const long long offset = ks.n;
-    long long prefix_sum = 0;
-    long long max_prefix = 0;
-    long long min_prefix = 0;
-
-    for (int i = 0; i < N; ++i) {
-        prefix_sum += static_cast<long long>(value[i]) * scale - offset;
-        max_prefix = std::max(max_prefix, prefix_sum);
-        min_prefix = std::min(min_prefix, prefix_sum);
-    }
-
-    return ks.alternative == 1 ? max_prefix : -min_prefix;
-}
-
 // Keep the positions sorted. The core reverses the indices to undo a rejected swap.
-bool apply_swap(void* params, int zero_index, int one_index) {
+void apply_swap(void* params, int zero_index, int one_index) {
     auto& ks = *static_cast<KSState*>(params);
     const int from = ks.test.tracks_ones() ? one_index : zero_index;
     const int to = ks.test.tracks_ones() ? zero_index : one_index;
@@ -102,7 +85,6 @@ bool apply_swap(void* params, int zero_index, int one_index) {
         std::move(old + 1, next, old);
         *(next - 1) = to;
     }
-    return true;
 }
 
 // For a prefix of length i containing j tracked bits, the sum is j*N - i*k.
@@ -139,10 +121,8 @@ hamstest_native::Adapter adapter {
     [](void* test) { delete static_cast<KSParams*>(test); },
     build_state,
     [](void* state) { delete static_cast<KSState*>(state); },
-    score_from_value,
     apply_swap,
     current_score,
-    nullptr,
 };
 
 }  // namespace

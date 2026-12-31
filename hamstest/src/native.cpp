@@ -82,47 +82,6 @@ private:
     Owned test_;
 };
 
-long long current_score(
-    const Adapter& adapter,
-    const void* params,
-    const std::vector<int>& value
-) {
-    if (adapter.current_score) {
-        return adapter.current_score(params);
-    }
-    if (!adapter.score_from_value) {
-        throw std::runtime_error("adapter missing score_from_value");
-    }
-    return adapter.score_from_value(params, value.data(), static_cast<int>(value.size()));
-}
-
-bool score_hash_exceeds_bound(
-    const Adapter& adapter,
-    void* params,
-    const std::vector<int>& value,
-    long long bound_score,
-    uint64_t bound_hash,
-    uint64_t current_hash
-) {
-    if (adapter.current_score || !adapter.check_ge_bound) {
-        const long long score = current_score(adapter, params, value);
-        return score > bound_score || (score == bound_score && current_hash > bound_hash);
-    }
-
-    if (current_hash <= bound_hash && bound_score == std::numeric_limits<long long>::max()) {
-        return false;
-    }
-    const long long score_to_reach = current_hash > bound_hash
-        ? bound_score
-        : bound_score + 1;
-    return adapter.check_ge_bound(
-        params,
-        value.data(),
-        static_cast<int>(value.size()),
-        score_to_reach
-    );
-}
-
 // Keep the mutable state across all sweeps of a level. Destroy it only
 // after reacquiring the GIL, before releasing the shared test.
 class Particle {
@@ -132,18 +91,12 @@ public:
           zeros_(copy_array(zeros)),
           ones_(copy_array(ones)),
           hash_(hash),
-          params_(test.build_state(state, static_cast<int>(zeros_.size() + ones_.size()))) {
+          state_(test.build_state(state, static_cast<int>(zeros_.size() + ones_.size()))) {
         const size_t size = zeros_.size() + ones_.size();
         auto invalid = [size](int i) { return static_cast<size_t>(i) >= size; };
         if (std::any_of(zeros_.begin(), zeros_.end(), invalid) ||
             std::any_of(ones_.begin(), ones_.end(), invalid)) {
             throw py::value_error("particle position out of range");
-        }
-        if (!adapter_.current_score) {
-            value_.resize(size);
-            for (int index : ones_) {
-                value_[index] = 1;
-            }
         }
     }
 
@@ -164,33 +117,21 @@ public:
             int& zero = zeros_[zero_choices[step]];
             int& one = ones_[one_choices[step]];
             const uint64_t proposed_hash = hash_ ^ hashes[zero] ^ hashes[one];
-            if (!adapter_.current_score) {
-                value_[zero] = 1;
-                value_[one] = 0;
-            }
-            const bool updated = adapter_.apply_swap &&
-                adapter_.apply_swap(params_.get(), zero, one);
-            if (score_hash_exceeds_bound(
-                    adapter_, params_.get(), value_, bound_score, bound_hash, proposed_hash
-                )) {
+            adapter_.apply_swap(state_.get(), zero, one);
+            const auto score = adapter_.current_score(state_.get());
+            if (score > bound_score || (score == bound_score && proposed_hash > bound_hash)) {
                 std::swap(zero, one);
                 hash_ = proposed_hash;
                 ++successes;
             } else {
-                if (updated) {
-                    adapter_.apply_swap(params_.get(), one, zero);
-                }
-                if (!adapter_.current_score) {
-                    value_[zero] = 0;
-                    value_[one] = 1;
-                }
+                adapter_.apply_swap(state_.get(), one, zero);
             }
         }
         return successes;
     }
 
     std::pair<uint64_t, long long> finish(Positions zeros, Positions ones) const {
-        const auto score = current_score(adapter_, params_.get(), value_);
+        const auto score = adapter_.current_score(state_.get());
         write_array(zeros, zeros_);
         write_array(ones, ones_);
         return {hash_, score};
@@ -198,9 +139,9 @@ public:
 
 private:
     const Adapter& adapter_;
-    std::vector<int> zeros_, ones_, value_;
+    std::vector<int> zeros_, ones_;
     uint64_t hash_;
-    Owned params_;
+    Owned state_;
 };
 
 py::tuple perturbate(

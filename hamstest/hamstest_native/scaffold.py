@@ -21,7 +21,10 @@ static void* build_state(const void* test, PyObject* /*state*/, int /*size*/) {
     return new State{*static_cast<const TestParams*>(test)};
 }
 
-static long long score_from_value(const void* /*state*/, const int* /*value*/, int /*n*/) {
+// A rejected proposal calls apply_swap again with the indices reversed.
+static void apply_swap(void* /*state*/, int /*zero*/, int /*one*/) {}
+
+static long long current_score(const void* /*state*/) {
     return 0;
 }
 
@@ -30,10 +33,8 @@ static hamstest_native::Adapter ADAPTER {
     [](void* test) { delete static_cast<TestParams*>(test); },
     build_state,
     [](void* state) { delete static_cast<State*>(state); },
-    score_from_value,
-    nullptr,
-    nullptr,
-    nullptr,
+    apply_swap,
+    current_score,
 };
 
 PYBIND11_MODULE(@EXTENSION@, m) {

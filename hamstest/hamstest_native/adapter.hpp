@@ -11,10 +11,8 @@ struct Adapter {
     void (*destroy_test)(void* test);
     void* (*build_state)(const void* test, PyObject* state, int size);
     void (*destroy_state)(void* state);
-    long long (*score_from_value)(const void* state, const int* value, int size);
-    bool (*apply_swap)(void* state, int zero, int one);
+    void (*apply_swap)(void* state, int zero, int one);
     long long (*current_score)(const void* state);
-    bool (*check_ge_bound)(const void* state, const int* value, int size, long long bound);
 };
 
 inline constexpr const char* capsule_name = "hamstest_native.adapter";
