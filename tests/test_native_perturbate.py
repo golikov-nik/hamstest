@@ -35,7 +35,7 @@ def require_adapter(kind):
     return native
 
 
-def test_default_native_params_are_empty():
+def test_simple_subset_exports_its_value():
     class FirstBitTest(SimplePermutationTest):
         def shape(self):
             return 1, 1
@@ -43,13 +43,11 @@ def test_default_native_params_are_empty():
         def calculate_score(self, value):
             return int(value[0])
 
-        def export_native_state(self, value):
-            return {"first": int(value[0])}
-
     test = FirstBitTest()
-    subsets = [test.create_subset(np.array(bits)) for bits in [[1, 0], [0, 1]]]
+    value = np.array([1, 0])
+    subset = test.create_subset(value)
     assert test.export_native_params() == {}
-    assert [s.export_native_state() for s in subsets] == [{"first": 1}, {"first": 0}]
+    assert subset.export_native_state()["value"] is value
 
 
 @pytest.mark.parametrize(

@@ -22,7 +22,7 @@ namespace py = pybind11;
 
 namespace {
 
-using hamstest_native::Adapter;
+using hamstest_native::detail::Adapter;
 using Positions = py::array_t<int, py::array::c_style | py::array::forcecast>;
 using Hashes = py::array_t<uint64_t, py::array::c_style | py::array::forcecast>;
 using Input = std::tuple<Positions, Positions, uint64_t, py::dict>;
@@ -72,7 +72,7 @@ public:
         if (length != size) {
             throw py::value_error("particle size does not match test");
         }
-        return {adapter.build_state(test_.get(), state.ptr(), size), adapter.destroy_state};
+        return {adapter.build_state(test_.get(), state.ptr()), adapter.destroy_state};
     }
 
     const Adapter adapter;
@@ -107,27 +107,14 @@ public:
         long long bound_score,
         uint64_t bound_hash
     ) {
-        int successes = 0;
-        for (size_t step = 0; step < zero_choices.size(); ++step) {
-            if (static_cast<size_t>(one_choices[step]) == ones_.size()) {
-                ++successes;
-                continue;
+        return adapter_.run_batch(
+            state_.get(),
+            {
+                zeros_.data(), ones_.data(), hash_, ones_.size(),
+                zero_choices.data(), one_choices.data(), zero_choices.size(),
+                hashes.data(), bound_score, bound_hash,
             }
-
-            int& zero = zeros_[zero_choices[step]];
-            int& one = ones_[one_choices[step]];
-            const uint64_t proposed_hash = hash_ ^ hashes[zero] ^ hashes[one];
-            adapter_.apply_swap(state_.get(), zero, one);
-            const auto score = adapter_.current_score(state_.get());
-            if (score > bound_score || (score == bound_score && proposed_hash > bound_hash)) {
-                std::swap(zero, one);
-                hash_ = proposed_hash;
-                ++successes;
-            } else {
-                adapter_.apply_swap(state_.get(), one, zero);
-            }
-        }
-        return successes;
+        );
     }
 
     std::pair<uint64_t, long long> finish(Positions zeros, Positions ones) const {
@@ -211,7 +198,7 @@ py::tuple perturbate(
 
 void register_test(const std::string& name, py::capsule cap) {
     auto* adapter = static_cast<const Adapter*>(
-        PyCapsule_GetPointer(cap.ptr(), hamstest_native::capsule_name)
+        PyCapsule_GetPointer(cap.ptr(), hamstest_native::detail::capsule_name)
     );
     if (!adapter) {
         throw py::error_already_set();
