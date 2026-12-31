@@ -36,7 +36,7 @@ from hamstest import Estimator
 from hamstest.permutation_tests.kstest import KSTest
 
 test = KSTest(100, 900)
-target_score = int(0.333 * 100 * 900)
+target_score = 30_000  # D+ >= 1/3, scaled by n * m
 estimator = Estimator(test, sample_size=101, seed=0)
 log_pvalue, log_pvalue_stderr = estimator.estimate(target_score)
 ```
@@ -44,6 +44,13 @@ log_pvalue, log_pvalue_stderr = estimator.estimate(target_score)
 `test` should implement the permutation-test interfaces exported by
 `hamstest`: `AbstractPermutationTest` and `AbstractPermutationTestSubset`.
 The package also ships reference implementations in `hamstest.permutation_tests`.
+
+## Reproducibility
+
+To repeat a run, create a new `Estimator` with the same `seed` and inputs.
+Successive calls to `estimate()` advance the random stream. For independent
+parallel runs, give each worker its own estimator and a distinct seed.
+The KS and Mann–Whitney U tests give the same results with or without their C++ adapters.
 
 ## Adapter packages
 

@@ -50,7 +50,6 @@ def setup_function() -> None:
 
 def test_estimator_logs_registered_native_adapter_status(caplog, monkeypatch) -> None:
     monkeypatch.setattr(subset_module, "_native_fastpath", _RegisteredFastpath())
-    monkeypatch.setattr(subset_module, "_native_fastpath_import_error", None)
 
     with caplog.at_level(logging.DEBUG, logger="hamstest"):
         Estimator(KSTest(2, 2), sample_size=11, seed=0).estimate(0)
@@ -61,7 +60,6 @@ def test_estimator_logs_registered_native_adapter_status(caplog, monkeypatch) ->
 
 def test_missing_runtime_adapter_logs_python_fallback(caplog, monkeypatch) -> None:
     monkeypatch.setattr(subset_module, "_native_fastpath", _RegisteredFastpath())
-    monkeypatch.setattr(subset_module, "_native_fastpath_import_error", None)
 
     with caplog.at_level(logging.DEBUG, logger="hamstest"):
         Estimator(_ToyTest(), sample_size=11, seed=0).estimate(1)

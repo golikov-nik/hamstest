@@ -2,7 +2,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
-#include <numpy/random/distributions.h>
+#include <pcg_random.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -131,20 +131,28 @@ private:
     Owned state_;
 };
 
+void draw_indices(pcg32& rng, uint32_t* out, size_t count, uint32_t high) {
+    std::generate_n(out, count, [&] { return rng(high); });
+}
+
+py::array_t<uint32_t> integers(pcg32& rng, uint32_t high, py::ssize_t count) {
+    if (high == 0 || count < 0) {
+        throw py::value_error("expected a positive upper bound and a nonnegative count");
+    }
+    py::array_t<uint32_t> result(count);
+    draw_indices(rng, result.mutable_data(), count, high);
+    return result;
+}
+
 py::tuple perturbate(
     const NativeTest& test,
     const std::vector<Input>& inputs,
     Hashes hashes_arr,
-    long long bound_score,
-    uint64_t bound_hash,
+    std::pair<long long, uint64_t> bound,
     int iters,
     int64_t need_accepted,
-    py::capsule bit_generator
+    pcg32& rng
 ) {
-    auto* rng = static_cast<bitgen_t*>(PyCapsule_GetPointer(bit_generator.ptr(), "BitGenerator"));
-    if (!rng) {
-        throw py::error_already_set();
-    }
     const auto hashes = copy_array(hashes_arr);
     if (inputs.empty() || iters <= 0 || need_accepted <= 0 ||
         hashes.size() > std::numeric_limits<int>::max()) {
@@ -171,11 +179,10 @@ py::tuple perturbate(
         std::vector<uint32_t> zeros(iters), ones(iters);
         auto sweep = [&]() {
             for (auto& particle : particles) {
-                // NumPy uses inclusive ranges here. Preserve the two Generator.integers
-                // draws per particle, including the no-op choice n.
-                random_bounded_uint32_fill(rng, 0, m - 1, iters, false, zeros.data());
-                random_bounded_uint32_fill(rng, 0, n, iters, false, ones.data());
-                accepted += particle.run(zeros, ones, hashes, bound_score, bound_hash);
+                // Draw zeros first, then ones, including n as the no-op choice.
+                draw_indices(rng, zeros.data(), iters, m);
+                draw_indices(rng, ones.data(), iters, n + 1);
+                accepted += particle.run(zeros, ones, hashes, bound.first, bound.second);
             }
         };
         while (accepted < need_accepted) {
@@ -208,6 +215,9 @@ void register_test(const std::string& name, py::capsule cap) {
 
 PYBIND11_MODULE(_hamstest_native, m) {
     m.doc() = "Permutation test native core with dynamic adapter registry";
+    py::class_<pcg32>(m, "PCG32")
+        .def(py::init<uint64_t, uint64_t>())
+        .def("integers", &integers);
     py::class_<NativeTest>(m, "NativeTest")
         .def(py::init<const std::string&, py::dict, int>());
     m.def("perturbate", &perturbate);

@@ -2,3 +2,4 @@ include LICENSE
 include README.md
 include src/native.cpp
 recursive-include hamstest_native *.hpp
+include vendor/pcg-cpp/*.hpp vendor/pcg-cpp/README.md

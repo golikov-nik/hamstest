@@ -2,6 +2,7 @@ import dataclasses
 from enum import Enum
 
 import numpy as np
+from hamstest_native.fastpath import PCG32
 
 from hamstest.subset import (
     PermutationTestSubset,
@@ -42,6 +43,7 @@ class Estimator:
     ):
         self.sample_size = sample_size
         self.rnd = np.random.default_rng(seed)
+        self.pcg = PCG32(*self.rnd.bit_generator.random_raw(2))
         self.move_scale = move_scale
         self.test = PermutationTestWithHashes(
             test, np.asarray(self.rnd.integers(2**63, size=test.size), dtype=np.uint64)
@@ -92,16 +94,6 @@ class Estimator:
 
         return new_samples, start_from, bound, Level(bound, low_scores, high_scores)
 
-    def gen_zeros(self, cnt):
-        return np.asarray(
-            self.rnd.integers(low=0, high=self.test.test.shape()[1], size=cnt), dtype=np.int32
-        )
-
-    def gen_ones(self, cnt):
-        return np.asarray(
-            self.rnd.integers(low=0, high=self.test.test.shape()[0] + 1, size=cnt), dtype=np.int32
-        )
-
     def perturbate(
         self,
         vals: list[PermutationTestSubset],
@@ -112,44 +104,36 @@ class Estimator:
         sample_bound = (
             self.sample_size if self.resampling_options == ResamplingOptions.FULL else start_from
         )
-        need_accepted = max(1, (self.move_scale * sample_bound * self.test.test.shape()[0]) // 2)
-
+        n, m = self.test.test.shape()
+        need_accepted = max(1, int(self.move_scale * sample_bound * n // 2))
         safe_rate = max(last_acceptance_rate, 1e-4)
-        attempt_iters = max(
-            1, int(round(self.test.test.shape()[0] * self.move_scale * 0.5 / safe_rate))
-        )
+        attempt_iters = max(1, round(n * self.move_scale * 0.5 / safe_rate))
+
         rate = perturbate_native(
-            vals[:sample_bound], cur_bound, attempt_iters, int(need_accepted), self.rnd
+            vals[:sample_bound], cur_bound, attempt_iters, need_accepted, self.pcg
         )
         if rate is not None:
             return rate
 
-        n_iterations = 0
-        n_accepted = 0
-        n_total = 0
-        while n_accepted < need_accepted:
+        def sweep():
+            accepted = 0
             for sample_id in range(sample_bound):
-                n_accepted += vals[sample_id].perturb_if_bigger_iters(
+                accepted += vals[sample_id].perturb_if_bigger_iters(
                     attempt_iters,
-                    self.gen_zeros(attempt_iters),
-                    self.gen_ones(attempt_iters),
+                    self.pcg.integers(m, attempt_iters),
+                    self.pcg.integers(n + 1, attempt_iters),
                     cur_bound,
                 )
-                n_total += attempt_iters
+            return accepted
 
-            n_iterations += 1
-
-        for _ in range(n_iterations):
-            for sample_id in range(sample_bound):
-                n_accepted += vals[sample_id].perturb_if_bigger_iters(
-                    attempt_iters,
-                    self.gen_zeros(attempt_iters),
-                    self.gen_ones(attempt_iters),
-                    cur_bound,
-                )
-                n_total += attempt_iters
-
-        return n_accepted / n_total
+        sweeps = 0
+        accepted = 0
+        while accepted < need_accepted:
+            accepted += sweep()
+            sweeps += 1
+        for _ in range(sweeps):
+            accepted += sweep()
+        return accepted / (2 * sweeps * sample_bound * attempt_iters)
 
     def get_pval(self, levels: list[Level], target: int):
         # P(>= target)

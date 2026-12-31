@@ -9,6 +9,7 @@ from hamstest.permutation_tests.kstest import KSTest
 from hamstest.permutation_tests.mannwhitneyutest import MannWhitneyUTest
 from hamstest.subset import PermutationTestSubset
 from hamstest.test import SimplePermutationTest
+from hamstest_native.fastpath import PCG32
 
 
 def make_particles(estimator):
@@ -30,9 +31,16 @@ def make_particles(estimator):
 
 def require_adapter(kind):
     native = subset_module._native_fastpath
-    if native is None or not native.is_test_registered(kind):
+    if not native.is_test_registered(kind):
         pytest.skip(f"native adapter {kind!r} is not installed")
     return native
+
+
+def test_pcg32_draws_continue_across_batches():
+    # Low 16 bits of the PCG reference sequence for initial state 42, stream 54.
+    rng = PCG32(42, 54)
+    np.testing.assert_array_equal(rng.integers(2**16, 3), [0x02B7, 0xF409, 0x3330])
+    np.testing.assert_array_equal(rng.integers(2**16, 3), [0xF293, 0x784B, 0x606E])
 
 
 def test_simple_subset_exports_its_value():
@@ -64,8 +72,9 @@ def test_native_perturbate_matches_python(monkeypatch, test, mode):
     est = Estimator(test, sample_size=5, seed=91, resampling_options=mode)
     particles = make_particles(est)
     native = require_adapter(particles[0].abstract_subset.native_kind())
-    reference = [p.copy() for p in particles]
     other = Estimator(test, sample_size=5, seed=91, resampling_options=mode)
+    reference = make_particles(other)
+    numpy_state = est.rnd.bit_generator.state
     run = native.run_perturbate
     calls = []
 
@@ -79,10 +88,10 @@ def test_native_perturbate_matches_python(monkeypatch, test, mode):
     for bound, rate in [((10_000, 0), 1.0), (particles[0].get_value(), 0.3), ((-100, 0), 1.0)]:
         actual = est.perturbate(particles, bound, 2, rate)
         with monkeypatch.context() as patch:
-            patch.setattr(subset_module, "_native_fastpath", None)
+            patch.setattr(native, "is_test_registered", lambda _: False)
             expected = other.perturbate(reference, bound, 2, rate)
         assert actual == expected
-        assert est.rnd.bit_generator.state == other.rnd.bit_generator.state
+        assert est.rnd.bit_generator.state == other.rnd.bit_generator.state == numpy_state
         for a, b in zip(particles, reference, strict=True):
             assert a.get_value() == b.get_value()
             assert a.abstract_subset.get_score() == b.abstract_subset.get_score()
@@ -90,19 +99,19 @@ def test_native_perturbate_matches_python(monkeypatch, test, mode):
             np.testing.assert_array_equal(a.one_pos, b.one_pos)
             if isinstance(test, KSTest):
                 np.testing.assert_array_equal(a.abstract_subset.value, b.abstract_subset.value)
+    np.testing.assert_array_equal(est.pcg.integers(2**16, 8), other.pcg.integers(2**16, 8))
     assert calls == [5 if mode == ResamplingOptions.FULL else 2] * 3
 
 
-@pytest.mark.parametrize("name", ["gen_zeros", "gen_ones"])
-def test_native_perturbate_draws_indices_in_cpp(monkeypatch, name):
-    require_adapter("ks")
+def test_native_perturbate_draws_indices_in_cpp(monkeypatch):
+    native = require_adapter("ks")
     est = Estimator(KSTest(3, 5), sample_size=5, seed=0)
     particles = make_particles(est)
 
-    def unexpected(count):
-        pytest.fail(f"native loop called {name}")
+    def unexpected(*args):
+        pytest.fail("native loop called back into Python for indices")
 
-    monkeypatch.setattr(est, name, unexpected)
+    monkeypatch.setattr(native.PCG32, "integers", unexpected)
     assert est.perturbate(particles, (-1, 0), 2, 1.0) == 1.0
 
 
@@ -144,6 +153,7 @@ def test_mw_only_exports_ranks_on_the_test():
 def test_native_test_reused_across_estimates(monkeypatch, test, kind, state_key, target):
     native = require_adapter(kind)
     est = Estimator(test, sample_size=21, seed=17)
+    pcg = est.pcg
     reference = Estimator(test, sample_size=21, seed=17)
     export = Mock(wraps=test.export_native_params)
     prepare = Mock(wraps=native.prepare_test)
@@ -159,9 +169,10 @@ def test_native_test_reused_across_estimates(monkeypatch, test, kind, state_key,
         assert run.call_count > 1
         for call in run.call_args_list:
             assert call.args[0] is est.test.native_test
+            assert call.args[-1] is pcg
             assert all(state.keys() == {state_key} for *_, state in call.args[1])
         with monkeypatch.context() as patch:
-            patch.setattr(subset_module, "_native_fastpath", None)
+            patch.setattr(native, "is_test_registered", lambda _: False)
             expected = reference.estimate(target)
         np.testing.assert_array_equal(actual, expected)
         assert est.rnd.bit_generator.state == reference.rnd.bit_generator.state

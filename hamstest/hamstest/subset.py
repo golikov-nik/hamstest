@@ -1,16 +1,8 @@
 import logging
 
-import numpy as np
+from hamstest_native import fastpath as _native_fastpath
 
 from hamstest.test import AbstractPermutationTestSubset, PermutationTestWithHashes
-
-try:
-    from hamstest_native import fastpath as _native_fastpath
-except ImportError as exc:
-    _native_fastpath = None
-    _native_fastpath_import_error = exc
-else:
-    _native_fastpath_import_error = None
 
 TestValue = tuple[int, int]
 
@@ -39,12 +31,6 @@ def native_adapter_status(
             False,
             f"hamstest native adapter inactive for {subset_name}: no native_kind hook",
         )
-
-    if _native_fastpath is None:
-        detail = "native extension unavailable"
-        if _native_fastpath_import_error is not None:
-            detail = f"{detail}: {_native_fastpath_import_error}"
-        return kind, False, f"hamstest native adapter inactive for kind {kind!r}: {detail}"
 
     if _native_fastpath.is_test_registered(kind):
         return (
@@ -87,10 +73,6 @@ def log_native_adapter_status(abstract_subset: AbstractPermutationTestSubset) ->
 
 
 def _prepare_native_test(subset: "PermutationTestSubset"):
-    if _native_fastpath is None:
-        log_native_adapter_status(subset.abstract_subset)
-        return None
-
     test = subset.test
     if test.native_test is None:
         kind, active, message = native_adapter_status(subset.abstract_subset)
@@ -186,7 +168,7 @@ def perturbate_native(
     bound: TestValue,
     iters: int,
     need_accepted: int,
-    rnd: np.random.Generator,
+    rng: _native_fastpath.PCG32,
 ) -> float | None:
     """Use one native call for a level when the test supports persistent adapter state."""
     if not vals:
@@ -199,7 +181,7 @@ def perturbate_native(
         (v.zero_pos, v.one_pos, v.hash, v.abstract_subset.export_native_state()) for v in vals
     ]
     accepted, total, results = _native_fastpath.run_perturbate(
-        native_test, particles, test.hashes, bound, iters, need_accepted, rnd.bit_generator
+        native_test, particles, test.hashes, bound, iters, need_accepted, rng
     )
     for v, (new_hash, score) in zip(vals, results, strict=True):
         v.hash = new_hash
