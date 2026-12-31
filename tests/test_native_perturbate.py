@@ -108,6 +108,17 @@ def test_native_perturbate_draws_indices_in_cpp(monkeypatch, name):
     assert est.perturbate(particles, (-1, 0), 2, 1.0) == 1.0
 
 
+def test_mw_restores_rank_sum_without_rescoring(monkeypatch):
+    require_adapter("mannwhitneyu")
+    ranks = np.arange(8, dtype=np.int64)
+    est = Estimator(MannWhitneyUTest(3, 5, ranks), sample_size=5, seed=0)
+    particles = make_particles(est)
+    monkeypatch.setattr(np, "dot", lambda *_: pytest.fail("unexpected rescore"))
+    est.perturbate(particles, (-1, 0), 2, 1.0)
+    for p in particles:
+        assert p.get_sum() == p.abstract_subset.sum == ranks[p.one_pos].sum()
+
+
 def test_mw_rejects_fractional_ranks():
     with pytest.raises(TypeError):
         MannWhitneyUTest(3, 5, np.arange(8) + 0.5)

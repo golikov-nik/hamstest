@@ -62,6 +62,10 @@ class SimplePermutationTestSubset(AbstractPermutationTestSubset):
             return None
         return export_native_state(self.value)
 
+    def restore_native_state(self, one_pos: np.ndarray, score: int) -> None:
+        self.value.fill(0)
+        self.value[one_pos] = 1
+
 
 class SimplePermutationTest(AbstractPermutationTest):
     @abstractmethod

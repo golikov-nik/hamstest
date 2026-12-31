@@ -144,14 +144,6 @@ class PermutationTestSubset:
             statistics_value=self.statistics_value,
         )
 
-    def _restore_native_result(self, new_hash: int, new_score: int) -> None:
-        self.hash = int(new_hash)
-        N = int(len(self.zero_pos) + len(self.one_pos))
-        new_value = np.zeros(N, dtype=np.int32)
-        new_value[self.one_pos] = 1
-        self.abstract_subset = self.test.test.create_subset(new_value)
-        self.statistics_value = new_score
-
     def perturb_if_bigger_iters(
         self, iters: int, bits_zero: list[int], bits_one: list[int], bound: TestValue
     ) -> int:
@@ -209,6 +201,8 @@ def perturbate_native(
     accepted, total, results = _native_fastpath.run_perturbate(
         native_test, particles, test.hashes, bound, iters, need_accepted, rnd.bit_generator
     )
-    for v, (new_hash, new_score) in zip(vals, results, strict=True):
-        v._restore_native_result(new_hash, new_score)
+    for v, (new_hash, score) in zip(vals, results, strict=True):
+        v.hash = new_hash
+        v.statistics_value = score
+        v.abstract_subset.restore_native_state(v.one_pos, score)
     return accepted / total

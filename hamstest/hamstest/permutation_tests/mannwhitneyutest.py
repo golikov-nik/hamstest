@@ -31,6 +31,9 @@ class MannWhitneyUTestSubset(AbstractPermutationTestSubset):
     def export_native_state(self):
         return {"sum": int(self.sum)}
 
+    def restore_native_state(self, one_pos: np.ndarray, score: int) -> None:
+        self.sum = score
+
     @classmethod
     def from_subset(cls, test: "MannWhitneyUTest", value: np.ndarray):
         return cls(test, np.dot(value, test.ranks))

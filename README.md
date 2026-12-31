@@ -70,7 +70,9 @@ Each active subset supplies its mutable state via `subset.export_native_state()`
 The adapter's `build_state` receives a read-only pointer to the shared test and
 the subset dictionary. Implement `apply_swap` to update the state in place and
 `current_score` to return its integer score. To undo a rejected swap, the core
-calls `apply_swap` with the two indices reversed.
+calls `apply_swap` with the two indices reversed. After each level,
+`subset.restore_native_state(one_pos, score)` updates the Python subset in place.
+The Mann-Whitney U subset uses the returned score as its new rank sum.
 
 For example, Mann-Whitney U shares the rank array across all levels and exports
 only the sum for each subset. Keep the ranks unchanged for the estimator's lifetime.
